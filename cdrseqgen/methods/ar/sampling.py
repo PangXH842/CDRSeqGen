@@ -82,9 +82,6 @@ def sample_loops(model, tokenizer, prompt_ids, *, device, num_samples=1, tempera
     terminator = layout.terminator_id(tokenizer)
     banned = {i for i in tokenizer.special_ids if i != terminator}
 
-    # --- [REVISED 2026-11-27] Pre-allocated GPU token buffer + optional HF KV-cache ---
-    # Accumulate tokens on device (one GPU->CPU sync at the end instead of 2 per token step)
-    # and reuse past_key_values when the model supports HuggingFace incremental caching.
     tokens_buf = torch.full((draws, max_new_tokens), tokenizer.pad_id, dtype=torch.long, device=device)
     lengths = torch.zeros(draws, dtype=torch.long, device=device)
     finished = torch.zeros(draws, dtype=torch.bool, device=device)
@@ -132,10 +129,9 @@ def sample_loops(model, tokenizer, prompt_ids, *, device, num_samples=1, tempera
         {"loop": tokenizer.decode(row[:length]), "length": length, "complete": complete}
         for row, length, complete in zip(buf_cpu, lengths_cpu, finished_cpu)
     ]
-    # --- [/REVISED 2026-11-27] ---
 
 
-# --- [REVISED 2026-11-27] Batched AR self-perplexity scoring (right-padded, attention_mask) ---
+# --- Batched AR self-perplexity scoring (right-padded, attention_mask) ---
 @torch.inference_mode()
 def perplexities(model, tokenizer, device, spans, *, batch_size=64):
     """Return one generator perplexity per ordered (prompt, loop-token IDs) pair.
@@ -188,4 +184,3 @@ def perplexities(model, tokenizer, device, spans, *, batch_size=64):
         for row_idx in range(bsz):
             scores.append(perplexity_from_nll(row_nll[row_idx]) if counts[row_idx].item() > 0 else None)
     return scores
-# --- [/REVISED 2026-11-27] ---

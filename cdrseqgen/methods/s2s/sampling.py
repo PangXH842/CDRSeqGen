@@ -58,7 +58,6 @@ def sample_loops(model, tokenizer, encoder_ids, *, device, num_samples=1, temper
     banned = {i for i in tokenizer.special_ids if i != tokenizer.eos_id}
     decoder_ids = torch.full((draws, 1), tokenizer.bos_id, dtype=torch.long, device=device)
 
-    # --- [REVISED 2026-11-27] Pre-allocated GPU token buffer (single sync at end) ---
     tokens_buf = torch.full((draws, max_new_tokens), tokenizer.pad_id, dtype=torch.long, device=device)
     lengths = torch.zeros(draws, dtype=torch.long, device=device)
     finished = torch.zeros(draws, dtype=torch.bool, device=device)
@@ -93,10 +92,9 @@ def sample_loops(model, tokenizer, encoder_ids, *, device, num_samples=1, temper
         {"loop": tokenizer.decode(row[:length]), "length": length, "complete": complete}
         for row, length, complete in zip(buf_cpu, lengths_cpu, finished_cpu)
     ]
-    # --- [/REVISED 2026-11-27] ---
 
 
-# --- [REVISED 2026-11-27] Batched S2S self-perplexity scoring per consecutive encoder context ---
+# --- Batched S2S self-perplexity scoring per consecutive encoder context ---
 @torch.inference_mode()
 def perplexities(model, tokenizer, device, spans, *, batch_size=64):
     """Return one generator perplexity per ordered (encoder IDs, loop IDs) pair.
@@ -146,4 +144,3 @@ def perplexities(model, tokenizer, device, spans, *, batch_size=64):
             for row_idx in range(bsz):
                 scores.append(perplexity_from_nll(row_nll[row_idx]) if counts[row_idx].item() > 0 else None)
     return scores
-# --- [/REVISED 2026-11-27] ---

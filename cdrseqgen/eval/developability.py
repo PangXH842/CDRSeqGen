@@ -1,7 +1,7 @@
 """Shared sequence developability & chemical liability indicators for CDR loops.
 
 Single source of truth imported by benchmark/analysis/developability.py and available to
-evaluation/generation workflows. Pure Python, zero external dependencies.
+evaluation/generation workflows. 
 
 Indicators:
   * N-linked glycosylation motif: N[^P][ST]

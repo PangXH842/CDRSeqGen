@@ -198,7 +198,7 @@ def pseudo_log_likelihood(model, input_ids, mask_positions, token_ids, banned_id
     return pll, pseudo_ppl
 
 
-# --- [REVISED 2026-11-27] Batched MLM pseudo-log-likelihood for multi-candidate judging ---
+# --- Batched MLM pseudo-log-likelihood for multi-candidate judging ---
 @torch.inference_mode()
 def pseudo_log_likelihood_batch(
     model,
@@ -271,4 +271,3 @@ def pseudo_log_likelihood_batch(
             results[item_idx] = (pll, pseudo_ppl)
 
     return results  # type: ignore[return-value]
-# --- [/REVISED 2026-11-27] ---
