@@ -112,11 +112,80 @@ def suite_trials(names, env):
     return trials
 
 
-def spec_trials(path, env):
-    """Expand a declarative recipe into the ordinary suite execution format.
+def parse_override_value(raw):
+    """Parse a CLI --set value as JSON when valid (numbers, bools, null), else keep as string."""
+    text = raw.strip()
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        return text
 
-    Paths use the repository root, like suite configs. Merge base < shared < arm;
-    DATA_PATH may relocate the corpus, but arm controls must be explicit in the spec.
+
+def parse_set_overrides(entries):
+    """Parse repeatable KEY=VALUE CLI overrides into a typed dictionary."""
+    overrides = {}
+    for entry in entries or ():
+        key, sep, raw = entry.partition("=")
+        key = key.strip()
+        if not sep or not key or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
+            raise ValueError(f"Use --set KEY=VALUE with a valid config key, got {entry!r}")
+        if key in overrides:
+            raise ValueError(f"Duplicate --set override for key {key!r}")
+        overrides[key] = parse_override_value(raw)
+    return overrides
+
+
+def parse_seeds(raw):
+    """Parse comma/space-separated nonnegative unique integer seeds, e.g. '42,43,44'."""
+    if raw is None:
+        return None
+    parts = [part for part in re.split(r"[,\s]+", str(raw).strip()) if part]
+    if not parts or any(not re.fullmatch(r"[0-9]+", part) for part in parts):
+        raise ValueError(f"Use nonnegative integer seeds (e.g. --seeds 42,43), got {raw!r}")
+    seeds = [int(part) for part in parts]
+    if len(set(seeds)) != len(seeds):
+        raise ValueError(f"Duplicate seeds are not allowed: {raw!r}")
+    return seeds
+
+
+def _seed_neutral_stem(label):
+    """Strip a trailing _s<int> or bare s<int> seed suffix so --seeds can re-expand cleanly."""
+    if re.fullmatch(r"s[0-9]+", label):
+        return ""
+    return re.sub(r"_s[0-9]+$", "", label)
+
+
+def _expand_arms_for_seeds(arms, seeds):
+    """Replace any existing seed axis on `arms` with an explicit expansion over `seeds`."""
+    unique_bases, seen = [], set()
+    for arm in arms:
+        stem = _seed_neutral_stem(arm["name"])
+        base_overrides = {
+            k: v for k, v in arm.get("overrides", {}).items()
+            if k not in {"seed", "data_seed"}
+        }
+        key = (stem, arm.get("base_config"), json.dumps(base_overrides, sort_keys=True))
+        if key not in seen:
+            seen.add(key)
+            unique_bases.append((stem, arm.get("base_config"), base_overrides))
+    expanded = []
+    for stem, arm_base, base_overrides in unique_bases:
+        for seed in seeds:
+            trial_name = f"{stem}_s{seed}" if stem else f"s{seed}"
+            entry = {"name": trial_name, "overrides": {**base_overrides, "seed": seed, "data_seed": seed}}
+            if arm_base is not None:
+                entry["base_config"] = arm_base
+            expanded.append(entry)
+    return expanded
+
+
+def spec_trials(path, env, *, base_config=None, extra_overrides=None, seeds=None):
+    """Expand a declarative recipe or template into the ordinary suite execution format.
+
+    Paths use the repository root, like suite configs. Merge order is
+    base < spec overrides < CLI --set overrides < trial overrides;
+    --config swaps base_config on single-backbone specs, and --seeds expands/replaces
+    the seed axis. DATA_PATH may relocate the corpus.
     """
     for key in ("SEED", "ENCODER_INIT", "FREEZE_ENCODER"):
         if env.get(key):
@@ -138,23 +207,54 @@ def spec_trials(path, env):
     shared = spec.get("overrides", {})
     if not isinstance(shared, dict):
         raise ValueError("Spec overrides must be an object")
+    cli_overrides = dict(extra_overrides or {})
     arms = spec.get("trials")
     if not isinstance(arms, list) or not arms:
         raise ValueError("Spec trials must be a nonempty list")
-    trials, labels, identities = [], set(), set()
+
     for arm in arms:
         fields(arm, {"name", "base_config", "overrides"}, "Trial")
-        label = name(arm.get("name"), "Trial name")
+        name(arm.get("name"), "Trial name")
+        if not isinstance(arm.get("overrides", {}), dict):
+            raise ValueError(f"{arm.get('name')}: overrides must be an object")
+
+    if base_config is not None:
+        if any(arm.get("base_config") for arm in arms):
+            raise ValueError(
+                f"{experiment}: cannot use --config on a multi-backbone spec whose trials "
+                "declare their own base_config"
+            )
+    if seeds is not None:
+        arms = _expand_arms_for_seeds(arms, seeds)
+
+    trials, labels, identities = [], set(), set()
+    for arm in arms:
+        label = arm["name"]
         if label in labels:
             raise ValueError(f"Duplicate trial name: {label}")
         labels.add(label)
-        base = arm.get("base_config", spec.get("base_config"))
+        base = base_config if base_config is not None else arm.get("base_config", spec.get("base_config"))
         if not isinstance(base, str) or not base:
             raise ValueError(f"{label}: specify base_config on the spec or trial")
         overrides = arm.get("overrides", {})
-        if not isinstance(overrides, dict):
-            raise ValueError(f"{label}: overrides must be an object")
-        config = load_config(base, env, {**shared, **overrides})
+        applied = {**shared, **cli_overrides, **overrides}
+        config = load_config(base, env, applied)
+        # Keep capacity/depth templates portable across MLM/AR and S2S scratch without copy-pasting:
+        # when an S2S scratch trial overrides total num_layers without explicit encoder/decoder depths,
+        # split evenly (matching queue_specs.py and the S/M/L/XL capacity ladder).
+        explicit_depth_overrides = {**cli_overrides, **overrides}
+        if (config["method"] == "s2s" and config.get("model_type") == "scratch"
+                and "num_layers" in explicit_depth_overrides
+                and "num_encoder_layers" not in explicit_depth_overrides
+                and "num_decoder_layers" not in explicit_depth_overrides):
+            total_layers = config["num_layers"]
+            if not isinstance(total_layers, int) or isinstance(total_layers, bool) or total_layers < 2 or total_layers % 2:
+                raise ValueError(
+                    f"{label}: S2S scratch requires even num_layers or explicit "
+                    f"num_encoder_layers/num_decoder_layers, got {total_layers!r}"
+                )
+            config["num_encoder_layers"] = total_layers // 2
+            config["num_decoder_layers"] = total_layers // 2
         identity = fingerprint(config)
         if identity in identities:
             raise ValueError(f"{label}: duplicate resolved config; use distinct settings or seeds")

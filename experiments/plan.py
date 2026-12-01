@@ -8,7 +8,7 @@ from .core import fingerprint, read_plan, source_identity
 from .spec import spec_trials, suite_trials, sweep_trials, validate_datasets
 
 
-def build_plan(arguments, env):
+def build_plan(arguments, env, *, spec_options=None):
     gpu_arg = arguments[0] if arguments else "0"
     devices = re.split(r"[,\s]+", gpu_arg.strip())
     if not devices or any(not re.fullmatch(r"[0-9]+", d) for d in devices):
@@ -19,7 +19,7 @@ def build_plan(arguments, env):
     if rest[0] == "spec":
         if len(rest) != 2:
             raise ValueError("Usage: run.sh <gpus> spec <experiment.json>")
-        trials, name = spec_trials(rest[1], env)
+        trials, name = spec_trials(rest[1], env, **(spec_options or {}))
         mode, rank = "suite", None  # Reuse suite validation, execution, reports and resume.
     elif rest[0] == "sweep":
         if len(rest) > 3:

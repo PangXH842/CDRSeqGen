@@ -17,3 +17,6 @@ __pycache__/
 
 # Personal publication plan (ISMB and fallbacks), kept locally.
 /docs/PUBLICATION_PLAN.md
+
+# Local-only notes, scratch logs, and archived artifacts.
+/local/

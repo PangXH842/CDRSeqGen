@@ -1,109 +1,91 @@
 # Running experiments
 
-Use `scripts/run.sh` for discovery, planning, execution and batch status. Recipe
-names come from each top-level JSON's `name`; there is no separate registry to
-keep in sync. Paths inside configs and relative command arguments resolve from
-the repository root, even when the launcher is invoked elsewhere.
-
-The completed OAS4 inference-only comparison uses the same launcher through
-`run.sh benchmark plan|smoke|run|status|resume`; its scientific recipe lives in
-[benchmark/recipes](../../benchmark/recipes/oas4_h3_length_free.md). It reuses completed
-checkpoints and has a separate benchmark plan/output contract from training batches. Its seven-arm validation audit passed: 21,000 valid candidates and full judge coverage; no completion rerun is needed.
-
-The completed empirical/paired follow-up uses `run.sh benchmark followup plan|smoke|run|status|resume` and the
-[empirical/paired-analysis recipe](../../benchmark/recipes/oas4_h3_followup.md). It reuses scored
-neural candidates, generates/judges only a training-only empirical reference, verifies original
-H3 groups and exports uncertainty and saved capacity/compute. The follow-up passed its artifact
-audit: eight arms, 24,000 valid/judge-scored candidates and 13 fixed-pool primary contrasts. No
-completion rerun is needed; leakage decisions and final held-out testing remain pending.
+Use `scripts/run.sh` (or `python -m experiments`) for discovery, planning, execution, status, and resume.
+Paths inside configs and relative command arguments resolve from the repository root.
 
 ```bash
-./scripts/run.sh list
-./scripts/run.sh plan mlm_no_partner_controls --gpus 0
-./scripts/run.sh run mlm_no_partner_controls --gpus 0
+./scripts/run.sh list                  # templates, archived studies, suites, sweeps
+./scripts/run.sh list --templates      # reusable templates only
+./scripts/run.sh plan multiseed --gpus 0
+./scripts/run.sh run multiseed --config configs/ar/h3_ar_scratch.json --seeds 42,43,44 --gpus 0
 ./scripts/run.sh status results/runs/<batch>
 ./scripts/run.sh resume results/runs/<batch> --gpus 0
 ```
 
-`list` and `plan` create no batch or training files. `plan` validates the corpus
-and shows resolved arms, training/evaluation context, length policy, candidate
-budget and judge context. Add `--json` to print the full frozen-plan inputs.
-`run` creates a timestamped batch unless `--output PATH` selects a new directory.
-`status` reads `plan.json` and `runs.tsv`, checks artifacts for completed rows,
-and reports whether the batch lock is active. It also accepts `--json`.
+## Directory layout (`experiments/specs/`)
 
-`resume` reads the batch's saved plan; it does not reconstruct settings from a
-recipe that may have changed since launch. It verifies source/runtime identity,
-corpus hashes and trial identities, then uses the existing executor. Completed
-trials are skipped; unfinished training starts again from scratch. Continuing
-an optimizer checkpoint is a separate recovery operation. The interrupted S2S
-trial was recovered separately; all four confirmation trials are now complete.
+| Subdirectory | Purpose |
+|---|---|
+| [`templates/`](templates/) | Canonical, parameterized experiment archetypes — pass `--config`, `--set KEY=VALUE`, `--seeds`, and `--data` to rerun any pattern on a new model, loop, LR, or corpus without copy-pasting JSON files. |
+| [`bases/`](bases/) | Shared base training configs referenced via `configs/experiments/bases/...`. |
+| [`studies/`](studies/) | Frozen historical dated study specs (`2026*.json`), protocol notes (`2026*.md`), and `weekend_20261009/` queues preserved for provenance. |
 
-## Recipes and evidence
+## Reusable templates (`templates/`)
 
-Completion status belongs in [RESULTS.md](../../docs/RESULTS.md) and each batch's
-`runs.tsv`. This table describes the available definitions, not a launch queue.
-
-| Name | Runs | Purpose | Recipe/details |
+| Template | Default trials | Purpose | Typical overrides |
 |---|---:|---|---|
-| `mlm_no_partner_controls` | 2 | Scratch MLM trained/generated without its partner, seeds 42/43; completed | [spec](20261007_mlm_no_partner_controls.json), [protocol](20261007_mlm_context.md) |
-| `mlm_esm2_no_partner_controls` | 2 | Optional MLM ESM-2 35M length-free no-partner rows for the control table, seeds 42/43; completed and audited | [spec](20261021_mlm_esm2_no_partner_controls.json), [protocol/commands](20261021_mlm_esm2_no_partner_controls.md) |
-| `iglm_zeroshot` | 2 | IgLM-S and IgLM with no training (`do_train: false`); completed and audited, 6,000 valid/judge-scored candidates | [spec](20261102_iglm_zeroshot.json), [protocol](20261102_iglm_adaptation.md) |
-| `iglm_s_finetune` | 4 | IgLM-S fine-tuned on OAS4 H3, lr 1e-5/3e-5/1e-4/3e-4, seed 42; fresh batch completed and audited, 12,000 valid/judge-scored candidates | [spec](20261102_iglm_s_finetune.json), [protocol](20261102_iglm_adaptation.md) |
-| `iglm_controls` | 4 | Random-init IgLM-S at three lrs, and a size-matched scratch AR; what pretraining contributes; completed and audited, 12,000 valid/judge-scored candidates (the random-init runs all reached the epoch cap) | [spec](20261102_iglm_controls.json), [protocol](20261102_iglm_adaptation.md) |
-| `iglm_l_finetune` | 2 | IgLM (12.9M) fine-tuned, lr 1e-5/3e-5; completed and audited, 6,000 valid/judge-scored candidates; validation core selects lr 1e-5, epoch 4 | [spec](20261102_iglm_l_finetune.json), [audit](../../results/reviews/20261106-iglm-large.md), [protocol](20261102_iglm_adaptation.md) |
-| `mlm_dropout_screen` | 4 | Scratch MLM dropout 0/0.5, seeds 42/43, both contexts; completed and audited | [spec](20261007_mlm_dropout_screen.json), [protocol](20261007_mlm_context.md) |
-| `esm2_dropout_confirmation` | 4 | S2S ESM-2 dropout 0/0.5, seeds 44/45; completed | [spec](20261006_esm2_dropout_confirmation.json), [protocol](20261006_h3_followup.md) |
-| `no_partner_controls` | 6 | AR/scratch S2S/ESM-2 S2S no-partner controls, seeds 42/43; completed | [spec](20261006_no_partner_controls.json), [review](../../results/reviews/20261007-no-partner-controls.md) |
-| `context_dropout` | 12 | September AR/S2S screen, both contexts; historical protocol | [spec](20260915_context_dropout.json), [protocol](20260915_context_dropout.md) |
-| `igbert_diagnostic` | 3 | S2S IgBert trainable/frozen/lower-LR diagnostic | [spec](20260914_igbert_diagnostic.json), [details](20260915_context_dropout.md) |
+| `multiseed` | 3 | Train one model across replicate seeds (`s42–s44`) | `--config`, `--set target_region=h1`, `--seeds 42,43,44,45,46` |
+| `dropout_ablation` | 4 | Partner-trained `context_dropout` `0.0` vs `0.5`, evaluated with + without partner | `--config configs/s2s/h3_s2s_esm2_lc.json`, `--set learning_rate=3e-5`, `--seeds 44,45` |
+| `no_partner_baseline` | 2 | Heavy-only control trained without partner chain, fixed partner-present judge | `--config`, `--set learning_rate=...`, `--seeds 42,43` |
+| `lr_screen` | 4 | Learning-rate screen (`1e-5, 3e-5, 1e-4, 3e-4`) | `--config`, `--set model_type=...`, `--seeds 42,43` |
+| `capacity_scan` | 6 | Width/depth ladder `M` (`d=256, L=6`), `L` (`d=384, L=6`), `XL` (`d=512, L=8`) | `--config configs/ar/h3_ar_scratch.json` or `configs/s2s/h3_s2s_scratch.json` *(S2S auto-splits `num_layers` evenly into enc + dec)* |
+| `repeat_determinism` | 1 | Fixed-seed repeat run (`s42`) for run-to-run nondeterminism audits | `--config`, `--seeds 42`, launch twice with distinct `--output` |
+| `three_method_compare` | 3 | Matched length-free MLM vs AR vs S2S scratch comparison | `--set target_region=h1`, `--seeds 42,43,44`, `--data ...` |
 
-The completed context recipes need no completion rerun. Their `run` commands create new experiments; use `status` to inspect the saved batches and the linked audits for reporting.
+### Parameterizing templates from the CLI
 
-Built-in model/loop suites, such as `compare`, are also accepted as experiment
-names. Use `list` to see them. For an explicit spec path:
+Every override is resolved **before** `plan.json` is frozen, preserving full reproducibility, deduplication fingerprints, `status`, and `resume`:
 
-```bash
-./scripts/run.sh plan configs/experiments/20261007_mlm_no_partner_controls.json
-```
+- `--config PATH` — swap `base_config` on any single-backbone template/spec (rejected on multi-backbone specs like `three_method_compare`).
+- `--set KEY=VALUE` — repeatable typed override merged into shared `overrides` (JSON-parsed for numbers/booleans/`null`, strings kept as-is).
+- `--seeds 42,43,44` — replace/expand the seed axis across all unique non-seed settings (sets both `seed` and `data_seed`).
+- `--data PATH` — relocate the dataset JSON.
 
-## Shared settings and new recipes
-
-Keep related experiments' common settings in one flat base config under
-`bases/`. The two MLM stages share [bases/h3_mlm_scratch.json](bases/h3_mlm_scratch.json):
-architecture, optimizer, checkpoint selection, learned length-head fitting,
-sampling and judge policy are defined there once. The recipes contain context
-choices and seed-specific trials. They resolve to the same six configs as before
-the launcher redesign.
-
-Merge order remains **base config → recipe overrides → trial overrides**.
-There is no recursive inheritance. A new comparison needs one JSON recipe;
-give it a unique `name`, a `base_config`, and named `trials`, then check it with
-`run.sh plan NAME`. Add a Markdown protocol only when its interpretation needs
-more explanation. Launched recipes and saved plans retain their provenance;
-avoid changing a shared base during related batches.
-
-For sweeps, use the existing preset and pass varying dimensions explicitly:
+Merge order is **base config → spec overrides → CLI `--set` overrides → trial overrides**.
 
 ```bash
-./scripts/run.sh plan sweep:lr --config configs/s2s/h3_s2s_scratch.json \
-    --grid lr=1e-4,3e-4 --grid seed=42,43 --gpus 0,1
-./scripts/run.sh run sweep:lr --config configs/s2s/h3_s2s_scratch.json \
-    --grid lr=1e-4,3e-4 --grid seed=42,43 --gpus 0,1
+# 1. Rerun context_dropout on S2S ESM-2 at lr=3e-5 on seeds 44 and 45:
+./scripts/run.sh plan dropout_ablation \
+    --config configs/s2s/h3_s2s_esm2_lc.json \
+    --set learning_rate=3e-5 --set warmup_ratio=0.06 --set weight_decay=0.01 \
+    --seeds 44,45 --gpus 0
+
+# 2. Rerun multiseed on AR scratch for CDR-H1:
+./scripts/run.sh run multiseed \
+    --config configs/ar/h3_ar_scratch.json \
+    --set target_region=h1 --seeds 42,43,44 --gpus 0
+
+# 3. Rerun the capacity scan on S2S scratch (auto-splits layers into 3+3, 3+3, 4+4):
+./scripts/run.sh plan capacity_scan \
+    --config configs/s2s/h3_s2s_scratch.json --seeds 42,43 --gpus 0,1
+
+# 4. Rerun matched MLM / AR / S2S comparison across 3 seeds on another corpus:
+./scripts/run.sh plan three_method_compare \
+    --seeds 42,43,44 --data data/processed/processed_oas_multi.json --gpus 0
 ```
 
-Grid dimensions are `lr`, `warmup`, `weight_decay`, `epochs`, `hidden`, `layers`,
-`loss`, `core_w`, `anchor_w`, and `seed`. Other settings come from the preset/base
-config; use a controlled recipe when a comparison needs different policies.
-`--data PATH` explicitly overrides the corpus for a new plan or run.
+## Archived dated studies (`studies/`)
 
-Named `plan`, `run` and `resume` commands reject inherited legacy experiment
-overrides, such as `SEED`, `LRS`, `DRY_RUN` or `EXPERIMENT_DIR`, and show the exact
-`unset` command needed. Ordinary runtime settings, including `HF_HUB_OFFLINE`,
-remain available. `PYTHON=/path/to/python` selects the interpreter.
+Completion status belongs in [RESULTS.md](../../docs/RESULTS.md) and each batch's `runs.tsv`. All historical studies remain runnable/inspectable by name or explicit path under [`studies/`](studies/):
 
-Existing GPU-first commands and `scripts/sweep.sh` continue to use the same
-executor and environment overrides. Calling `run.sh` without arguments displays
-help; an explicit GPU-first `run.sh 0` retains the old `all` suite behavior.
-Historical folders without a frozen plan remain readable through the results
-index and visualization tools.
+| Name | Runs | Purpose | Recipe / notes |
+|---|---:|---|---|
+| `mlm_no_partner_controls` | 2 | Scratch MLM no-partner controls, seeds 42/43 | [spec](studies/20261007_mlm_no_partner_controls.json), [protocol](studies/20261007_mlm_context.md) |
+| `mlm_esm2_no_partner_controls` | 2 | MLM ESM-2 35M length-free no-partner controls, seeds 42/43 | [spec](studies/20261021_mlm_esm2_no_partner_controls.json), [protocol](studies/20261021_mlm_esm2_no_partner_controls.md) |
+| `iglm_zeroshot` | 2 | IgLM-S and IgLM zero-shot (`do_train: false`) | [spec](studies/20261102_iglm_zeroshot.json), [protocol](studies/20261102_iglm_adaptation.md) |
+| `iglm_s_finetune` | 4 | IgLM-S fine-tuned on OAS4 H3, lr 1e-5/3e-5/1e-4/3e-4, seed 42 | [spec](studies/20261102_iglm_s_finetune.json), [protocol](studies/20261102_iglm_adaptation.md) |
+| `iglm_controls` | 4 | Random-init IgLM-S (3 LRs) + size-matched scratch AR | [spec](studies/20261102_iglm_controls.json), [protocol](studies/20261102_iglm_adaptation.md) |
+| `iglm_l_finetune` | 2 | IgLM (12.9M) fine-tuned, lr 1e-5/3e-5 | [spec](studies/20261102_iglm_l_finetune.json), [audit](../../results/reviews/20261106-iglm-large.md) |
+| `iglm_s_multiseed` | 8 | IgLM-S + random-init 3-seed confirmation (`s42–s44`) | [spec](studies/20261126_iglm_s_multiseed.json) |
+| `mlm_dropout_screen` | 4 | Scratch MLM dropout 0/0.5, seeds 42/43, both contexts | [spec](studies/20261007_mlm_dropout_screen.json), [protocol](studies/20261007_mlm_context.md) |
+| `esm2_dropout_confirmation` | 4 | S2S ESM-2 dropout 0/0.5, seeds 44/45 | [spec](studies/20261006_esm2_dropout_confirmation.json), [protocol](studies/20261006_h3_followup.md) |
+| `no_partner_controls` | 6 | AR / scratch S2S / ESM-2 S2S no-partner controls, seeds 42/43 | [spec](studies/20261006_no_partner_controls.json), [review](../../results/reviews/20261007-no-partner-controls.md) |
+| `context_dropout` | 12 | September AR/S2S screen, both contexts | [spec](studies/20260915_context_dropout.json), [protocol](studies/20260915_context_dropout.md) |
+| `igbert_diagnostic` | 3 | S2S IgBert trainable/frozen/lower-LR diagnostic | [spec](studies/20260914_igbert_diagnostic.json), [details](studies/20260915_context_dropout.md) |
+
+## Sweeps, suites, and benchmark forwarding
+
+- **Sweeps:** `./scripts/run.sh plan sweep:lr --config configs/s2s/h3_s2s_scratch.json --grid lr=1e-4,3e-4 --grid seed=42,43 --gpus 0,1` (dimensions: `lr`, `warmup`, `weight_decay`, `epochs`, `hidden`, `layers`, `loss`, `core_w`, `anchor_w`, `seed`).
+- **Suites:** Built-in groups such as `compare`, `mlm_heavy`, `ar_heavy`, `s2s_plm` (`run.sh list`).
+- **Benchmarking:** `./scripts/run.sh benchmark plan|smoke|run|status|resume` forwards to [benchmark/](../../benchmark/README.md).
+- **Provenance & resume:** `plan` creates no files; `resume` validates frozen `plan.json` source/data/trial hashes and skips completed trials. Named commands reject stale legacy environment variables (`SEED`, `LRS`, `DRY_RUN`, `EXPERIMENT_DIR`, etc.).

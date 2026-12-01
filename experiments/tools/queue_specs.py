@@ -14,7 +14,7 @@ Parameter counts (millions; MLM / AR / S2S): M 4.9 / 4.8 / 5.5, L 10.9 / 10.7 / 
 XL 25.5 / 25.3 / 29.5.
 The learning rate is deliberately not retuned, so the scan isolates size; larger models may deserve their own.
 
-  python experiments/tools/queue_specs.py  # (re)writes experiments/specs/weekend_20261009/
+  python experiments/tools/queue_specs.py  # (re)writes experiments/specs/studies/weekend_20261009/
 """
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-OUT = ROOT / 'experiments/specs/weekend_20261009'
+OUT = ROOT / 'experiments/specs/studies/weekend_20261009'
 METHODS = ('mlm', 'ar', 's2s')
 SEEDS = (44, 45, 46, 47, 48)
 CAPACITY_SEEDS = (42, 43)
@@ -32,7 +32,7 @@ SIZES = {'M': dict(hidden_size=256, num_layers=6, depth=3), 'L': dict(hidden_siz
 
 
 def read(name):
-    return json.loads((ROOT / 'experiments/specs' / name).read_text())
+    return json.loads((ROOT / 'experiments/specs/studies' / name).read_text())
 
 
 def template(method):

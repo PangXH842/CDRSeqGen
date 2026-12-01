@@ -26,7 +26,7 @@ is described in [specs/README.md](specs/README.md).
 | `execute.py` | Lock, GPU shards, journal, resume, then the report |
 | `report.py` | Tables and plots after a batch |
 | `recipes.py` | Named recipes, plan display, refusal of hidden legacy overrides |
-| `specs/` | The experiment definitions; `configs/experiments` is a link to this folder |
+| `specs/` | Experiment definitions (`templates/`, `studies/`, `bases/`); `configs/experiments` links here |
 | `tools/` | `queue_specs.py`, `make_iglm_randinit.py`, `iglm_replay.py`, `organize_results.py` |
 
 The base training configs stay in `configs/{ar,mlm,s2s}`. Specs refer to them, and to `configs/experiments/bases/`,

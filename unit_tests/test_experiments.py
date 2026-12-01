@@ -132,8 +132,8 @@ class FollowupRecipeTests(unittest.TestCase):
         from cdrseqgen.methods.mlm.length import resolve_generation_length_policy
         from cdrseqgen.methods.mlm.losses import loss_config_from_args
 
-        controls, _ = spec_trials('configs/experiments/20261007_mlm_no_partner_controls.json', {})
-        screen, _ = spec_trials('configs/experiments/20261007_mlm_dropout_screen.json', {})
+        controls, _ = spec_trials('configs/experiments/studies/20261007_mlm_no_partner_controls.json', {})
+        screen, _ = spec_trials('configs/experiments/studies/20261007_mlm_dropout_screen.json', {})
         self.assertEqual(len(controls), 2)
         self.assertEqual(len(screen), 4)
         trials = controls + screen
@@ -182,7 +182,7 @@ class FollowupRecipeTests(unittest.TestCase):
         from transformers import HfArgumentParser, TrainingArguments
         from cdrseqgen.methods.common.arguments import parse_config_dict, validate_common_args
         from cdrseqgen.methods.registry import resolve
-        controls, _ = spec_trials('configs/experiments/20261006_no_partner_controls.json', {})
+        controls, _ = spec_trials('configs/experiments/studies/20261006_no_partner_controls.json', {})
         self.assertEqual(len(controls), 6)
         self.assertEqual(len({(t['config']['method'], t['config']['model_type'], t['config']['seed'])
                              for t in controls}), 6)
@@ -211,7 +211,7 @@ class FollowupRecipeTests(unittest.TestCase):
         from transformers import HfArgumentParser, TrainingArguments
         from cdrseqgen.methods.common.arguments import parse_config_dict
         from cdrseqgen.methods.s2s.arguments import ModelArguments, DataArguments, GenerationArguments, validate_args
-        trials, _ = spec_trials('configs/experiments/20261006_esm2_dropout_confirmation.json', {})
+        trials, _ = spec_trials('configs/experiments/studies/20261006_esm2_dropout_confirmation.json', {})
         self.assertEqual(len(trials), 4)
         for index, seed in ((0, 44), (2, 45)):
             first, second = (dict(t['config']) for t in trials[index:index+2])
@@ -435,7 +435,7 @@ IGLM_EXPERIMENTS_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(IGLM_EXPERIMENTS_ROOT / "experiments/tools"))
 import iglm_replay
 import make_iglm_randinit
-SPECS = IGLM_EXPERIMENTS_ROOT / "configs/experiments"
+SPECS = IGLM_EXPERIMENTS_ROOT / "configs/experiments/studies"
 # What an IgLM arm may differ in from the completed scratch AR control: the backbone, the scratch
 # dimensions that do not apply to a pretrained model, and the PLM optimizer settings of the ESM-2 controls.
 ALLOWED = {"model_type", "hidden_size", "num_layers", "num_attention_heads", "learning_rate",
@@ -443,12 +443,12 @@ ALLOWED = {"model_type", "hidden_size", "num_layers", "num_attention_heads", "le
 
 def trials(stem):
     with contextlib.chdir(IGLM_EXPERIMENTS_ROOT):
-        return spec_trials(f"configs/experiments/20261102_{stem}.json", {})[0]
+        return spec_trials(f"configs/experiments/studies/20261102_{stem}.json", {})[0]
 
 
 def control():
     with contextlib.chdir(IGLM_EXPERIMENTS_ROOT):
-        found = spec_trials("configs/experiments/20261006_no_partner_controls.json", {})[0]
+        found = spec_trials("configs/experiments/studies/20261006_no_partner_controls.json", {})[0]
     return next(t for t in found if t["suffix"] == "ar_scratch_no_partner_s42")["config"]
 
 

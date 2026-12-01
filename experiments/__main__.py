@@ -46,16 +46,23 @@ def parser():
         epilog='Legacy commands still work: run.sh <gpus> [suite ...], '
                'run.sh <gpus> spec FILE, run.sh <gpus> sweep [preset] [config].')
     commands = result.add_subparsers(dest='command')
-    commands.add_parser('list', help='list named recipes, suites and sweeps')
+    list_cmd = commands.add_parser('list', help='list templates, studies, suites and sweeps')
+    list_filter = list_cmd.add_mutually_exclusive_group()
+    list_filter.add_argument('--templates', action='store_true', help='show only reusable templates')
+    list_filter.add_argument('--studies', action='store_true', help='show only archived dated studies')
     for name in ('plan', 'run'):
         command = commands.add_parser(name, help=('inspect without running' if name == 'plan'
                                                   else 'start a fresh batch'))
-        command.add_argument('experiment', help='recipe name, spec JSON, suite, or sweep:PRESET')
+        command.add_argument('experiment', help='template/study name, spec JSON, suite, or sweep:PRESET')
         command.add_argument('--gpus', default='0', help='comma-separated GPU IDs (default: 0)')
         command.add_argument('--data', help='explicit corpus override')
-        command.add_argument('--config', help='base config for sweep:PRESET')
+        command.add_argument('--config', help='base config override for a template/spec or sweep:PRESET')
+        command.add_argument('--set', action='append', default=[], metavar='KEY=VALUE',
+                             help='override a shared config key on a template/spec (repeatable), '
+                                  'e.g. --set learning_rate=3e-5 --set target_region=h1')
+        command.add_argument('--seeds', help='expand/replace template seeds (comma-separated ints, e.g. 42,43,44)')
         command.add_argument('--grid', action='append', default=[], metavar='DIM=VALUES',
-                             help='sweep dimension, e.g. --grid seed=42,43')
+                             help='sweep dimension for sweep:PRESET, e.g. --grid seed=42,43')
         if name == 'plan':
             command.add_argument('--json', action='store_true', help='print the full resolved plan')
         else:
@@ -78,7 +85,7 @@ def named_main(argv=None):
         if args.command is None:
             argument_parser.print_help()
         elif args.command == 'list':
-            show_list()
+            show_list(kind='template' if args.templates else ('study' if args.studies else None))
         elif args.command == 'status':
             status = batch_status(Path(args.batch).expanduser().resolve())
             if args.json:

@@ -41,7 +41,7 @@ All adaptation training recipes are complete. The two-checkpoint benchmark has s
 on 6 November and the full stage on 17 November (150 frameworks × 20 attempts × 2 arms; audited
 18 November, [report](../results/reviews/20261118-iglm-full-igbert-eval.md)). Edit similarity is 0.3917 for IgLM-S lr 3e-5
 and 0.3889 for IgLM lr 1e-5, with the frozen heavy-only judge, seed 42 only and no significance claim
-(see the [adaptation protocol](../configs/experiments/20261102_iglm_adaptation.md)).
+(see the [adaptation protocol](../configs/experiments/studies/20261102_iglm_adaptation.md)).
 Keep the seed-42, partner-present-judge pilot scores above separate from these benchmark rows.
 Earlier CPU parity diagnostics used some test-split records. Document that development exposure
 when freezing the final evaluation; no final comparative held-out run has occurred.

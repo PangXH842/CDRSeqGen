@@ -26,7 +26,7 @@ have since run through the frozen benchmark (smoke 6 November; full stage 17 Nov
 20 attempts × 2 arms, 6,000 valid, judge-scored candidates, [audited 18 November](../results/reviews/20261118-iglm-full-igbert-eval.md)):
 edit similarity **0.3917** for IgLM-S lr 3e-5 and **0.3889** for IgLM lr 1e-5, with the heavy-only
 judge, one seed and no significance claim. See the
-[adaptation protocol](../configs/experiments/20261102_iglm_adaptation.md).
+[adaptation protocol](../configs/experiments/studies/20261102_iglm_adaptation.md).
 
 The training-time pilot scores above use partner-present IgBert judging, whereas the benchmark
 rows use the frozen heavy-only judge; keep the two separate. Prior CPU parity checks used some test-split

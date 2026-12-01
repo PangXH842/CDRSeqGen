@@ -7,7 +7,14 @@ from pathlib import Path
 
 from .core import needs_generation
 from .plan import build_plan
-from .spec import DIMENSIONS, SUITES, PRESETS, spec_trials
+from .spec import (
+    DIMENSIONS,
+    PRESETS,
+    SUITES,
+    parse_seeds,
+    parse_set_overrides,
+    spec_trials,
+)
 
 
 LEGACY_OVERRIDES = {
@@ -17,17 +24,32 @@ LEGACY_OVERRIDES = {
     *DIMENSIONS.values(),
 }
 
+SPEC_SOURCES = (
+    ('template', Path('experiments/specs/templates')),
+    ('study', Path('experiments/specs/studies')),
+    ('recipe', Path('experiments/specs')),
+)
+
+
+def recipe_entries():
+    """Return [(kind, name, path)] across templates/, studies/, and top-level specs; reject collisions."""
+    entries, seen = [], set()
+    for kind, directory in SPEC_SOURCES:
+        if not directory.is_dir():
+            continue
+        for path in sorted(directory.glob('*.json')):
+            spec = json.loads(path.read_text())
+            name = spec['name']
+            if name in seen or name in SUITES or name.startswith('sweep:'):
+                raise ValueError(f'Ambiguous experiment name {name!r}: {path}; use unique names')
+            seen.add(name)
+            entries.append((kind, name, path))
+    return entries
+
 
 def recipes():
-    """Index top-level specs by their declared name; reject ambiguous names."""
-    found = {}
-    for path in sorted(Path('experiments/specs').glob('*.json')):
-        spec = json.loads(path.read_text())
-        name = spec['name']
-        if name in found or name in SUITES or name.startswith('sweep:'):
-            raise ValueError(f'Ambiguous experiment name {name!r}: {path}; use unique names')
-        found[name] = path
-    return found
+    """Index declared specs (templates, studies, and top-level recipes) by name."""
+    return {name: path for _, name, path in recipe_entries()}
 
 
 def table(headers, rows):
@@ -39,16 +61,19 @@ def table(headers, rows):
         print('  '.join(value.ljust(width) for value, width in zip(row, widths)).rstrip())
 
 
-def show_list():
+def show_list(kind=None):
     """List available choices without hashing corpora or importing model code."""
     rows = []
-    for name, path in recipes().items():
+    for entry_kind, name, path in recipe_entries():
+        if kind and entry_kind != kind:
+            continue
         trials, _ = spec_trials(path, {})
-        rows.append(('recipe', name, len(trials), str(path)))
-    rows.extend(('suite', name, len(set(paths)), 'built-in model/loop group')
-                for name, paths in SUITES.items())
-    rows.extend(('sweep', f'sweep:{name}', 'grid', 'use --config and optionally --grid')
-                for name in PRESETS)
+        rows.append((entry_kind, name, len(trials), str(path)))
+    if kind is None:
+        rows.extend(('suite', name, len(set(paths)), 'built-in model/loop group')
+                    for name, paths in SUITES.items())
+        rows.extend(('sweep', f'sweep:{name}', 'grid', 'use --config and optionally --grid')
+                    for name in PRESETS)
     table(['KIND', 'NAME', 'TRIALS', 'DEFINITION'], rows)
 
 
@@ -62,11 +87,16 @@ def explicit_environment():
 
 
 def make_plan(args):
-    """Translate a named recipe, suite or explicit sweep grid into the shared plan."""
+    """Translate a named template/study/spec, suite, or explicit sweep grid into the shared plan."""
     env = explicit_environment()
     if args.data:
         env['DATA_PATH'] = args.data
+    set_entries = getattr(args, 'set', None) or []
+    seeds_arg = getattr(args, 'seeds', None)
+    spec_options = None
     if args.experiment.startswith('sweep:'):
+        if set_entries or seeds_arg is not None:
+            raise ValueError('Use --grid for sweep:PRESET (e.g. --grid seed=42,43)')
         preset = args.experiment.removeprefix('sweep:')
         base = args.config or 'configs/mlm/heavy/h3_scratch.json'
         for entry in args.grid:
@@ -82,19 +112,26 @@ def make_plan(args):
                 raise ValueError(f'Duplicate grid dimension: {dimension}')
             env[key] = ' '.join(part.strip() for part in parts)
         arguments = [args.gpus, 'sweep', preset, base]
+    elif args.experiment in SUITES:
+        if args.config or args.grid or set_entries or seeds_arg is not None:
+            raise ValueError('--config, --grid, --set and --seeds do not apply to built-in suites')
+        arguments = [args.gpus, args.experiment]
     else:
-        if args.config or args.grid:
-            raise ValueError('--config and --grid apply to sweep:PRESET only')
+        if args.grid:
+            raise ValueError('--grid applies to sweep:PRESET only; use --set KEY=VALUE and --seeds for templates/specs')
         if args.experiment.endswith('.json'):
-            arguments = [args.gpus, 'spec', args.experiment]
-        elif args.experiment in SUITES:
-            arguments = [args.gpus, args.experiment]
+            spec_path = args.experiment
         else:
             path = recipes().get(args.experiment)
             if path is None:
                 raise ValueError(f'Unknown experiment {args.experiment!r}; use run.sh list')
-            arguments = [args.gpus, 'spec', str(path)]
-    plan, devices = build_plan(arguments, env)
+            spec_path = str(path)
+        extra_overrides = parse_set_overrides(set_entries) if set_entries else None
+        seeds = parse_seeds(seeds_arg)
+        if args.config or extra_overrides or seeds is not None:
+            spec_options = dict(base_config=args.config, extra_overrides=extra_overrides, seeds=seeds)
+        arguments = [args.gpus, 'spec', spec_path]
+    plan, devices = build_plan(arguments, env, spec_options=spec_options)
     return plan, devices, env
 
 

@@ -1,0 +1,39 @@
+{
+  "name": "three_method_compare",
+  "overrides": {
+    "eval_split": "validation",
+    "max_len": 384,
+    "include_partner_chain": false,
+    "context_dropout": 0.0,
+    "gen_eval_context_ablation": false,
+    "run_generative_eval": true,
+    "gen_num_examples": 150,
+    "gen_num_samples": 20,
+    "gen_top_p": 0.9,
+    "gen_top_k": 0,
+    "gen_temperature": 1.0,
+    "gen_seed": 42,
+    "gen_stratify": false,
+    "gen_judge": "Exscientia/IgBert",
+    "gen_judge_partner_context": "with",
+    "seed": 42,
+    "data_seed": 42
+  },
+  "trials": [
+    {
+      "name": "mlm_scratch",
+      "base_config": "configs/experiments/bases/h3_mlm_scratch.json",
+      "overrides": {}
+    },
+    {
+      "name": "ar_scratch",
+      "base_config": "configs/ar/h3_ar_scratch.json",
+      "overrides": {}
+    },
+    {
+      "name": "s2s_scratch",
+      "base_config": "configs/s2s/h3_s2s_scratch.json",
+      "overrides": {}
+    }
+  ]
+}

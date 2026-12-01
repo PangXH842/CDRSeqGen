@@ -57,7 +57,7 @@ from cdrseqgen.datasets.dataset_s2s import (
 
 class DiagnosticsTests(unittest.TestCase):
     def test_suite_controls_and_schedule(self):
-        trials, _ = spec_trials('configs/experiments/20260914_igbert_diagnostic.json', {})
+        trials, _ = spec_trials('configs/experiments/studies/20260914_igbert_diagnostic.json', {})
         self.assertEqual([(t['config']['learning_rate'], t['config']['freeze_encoder']) for t in trials],
                          [(3e-5, False), (1e-5, False), (3e-5, True)])
         for t in trials:
@@ -68,7 +68,7 @@ class DiagnosticsTests(unittest.TestCase):
             self.assertFalse(c['run_generative_eval'])
         self.assertEqual(len(suite_trials(['s2s_igbert', 's2s_igbert'], {})), 2)
         with self.assertRaises(ValueError):
-            spec_trials('configs/experiments/20260914_igbert_diagnostic.json', {'FREEZE_ENCODER': 'true'})
+            spec_trials('configs/experiments/studies/20260914_igbert_diagnostic.json', {'FREEZE_ENCODER': 'true'})
 
     def test_real_trainer_stops_without_shortening_schedule(self):
         torch.set_num_threads(1)

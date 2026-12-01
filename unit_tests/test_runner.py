@@ -133,11 +133,16 @@ os.execv(sys.executable, [sys.executable, *args])
     def test_named_discovery_and_planning_match_legacy_without_creating_outputs(self):
         listed = self.invoke('list')
         self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertIn('multiseed', listed.stdout)
         self.assertIn('mlm_no_partner_controls', listed.stdout)
         self.assertIn('sweep:lr', listed.stdout)
+        only_templates = self.invoke('list', '--templates')
+        self.assertEqual(only_templates.returncode, 0, only_templates.stderr)
+        self.assertIn('multiseed', only_templates.stdout)
+        self.assertNotIn('mlm_no_partner_controls', only_templates.stdout)
         named = self.invoke('plan', 'mlm_no_partner_controls', '--gpus', '2,5', '--json')
         self.assertEqual(named.returncode, 0, named.stderr)
-        legacy = self.plan('2,5', 'spec', 'configs/experiments/20261007_mlm_no_partner_controls.json')
+        legacy = self.plan('2,5', 'spec', 'configs/experiments/studies/20261007_mlm_no_partner_controls.json')
         self.assertEqual(json.loads(named.stdout), legacy)
         sweep = self.invoke('plan', 'sweep:lr', '--config', 'configs/s2s/h3_s2s_scratch.json',
                             '--grid', 'lr=1e-4', '--grid', 'seed=42,43', '--json')
@@ -155,6 +160,61 @@ os.execv(sys.executable, [sys.executable, *args])
         self.assertIn('usage:', empty.stdout)
         self.assertFalse(self.records())
 
+    def test_template_parameterization_with_config_set_and_seeds(self):
+        # 1. Swap base config, override shared hyperparameters, and replace seeds on dropout_ablation.
+        res = self.invoke(
+            'plan', 'dropout_ablation',
+            '--config', 'configs/s2s/h3_s2s_esm2_lc.json',
+            '--set', 'learning_rate=3e-5',
+            '--set', 'warmup_ratio=0.06',
+            '--set', 'weight_decay=0.01',
+            '--set', 'target_region=h1',
+            '--seeds', '44,45',
+            '--json',
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        plan = json.loads(res.stdout)
+        self.assertEqual([t['suffix'] for t in plan['trials']],
+                         ['cd00_s44', 'cd00_s45', 'cd50_s44', 'cd50_s45'])
+        for trial in plan['trials']:
+            c = trial['config']
+            self.assertEqual(c['method'], 's2s')
+            self.assertEqual(c['target_region'], 'h1')
+            self.assertEqual(c['learning_rate'], 3e-5)
+            self.assertEqual(c['warmup_ratio'], 0.06)
+            self.assertEqual(c['weight_decay'], 0.01)
+            self.assertTrue(c['include_partner_chain'])
+            self.assertTrue(c['gen_eval_context_ablation'])
+            self.assertEqual(c['seed'], c['data_seed'])
+
+        # 2. Capacity scan swapped to S2S scratch auto-splits even num_layers into encoder + decoder.
+        cap = self.invoke('plan', 'capacity_scan', '--config', 'configs/s2s/h3_s2s_scratch.json',
+                          '--seeds', '42', '--json')
+        self.assertEqual(cap.returncode, 0, cap.stderr)
+        cap_plan = json.loads(cap.stdout)
+        self.assertEqual(
+            [(t['suffix'], t['config']['hidden_size'], t['config']['num_encoder_layers'],
+              t['config']['num_decoder_layers']) for t in cap_plan['trials']],
+            [('M_s42', 256, 3, 3), ('L_s42', 384, 3, 3), ('XL_s42', 512, 4, 4)],
+        )
+
+        # 3. Expand seed-neutral lr_screen across two seeds and override method on multiseed.
+        lr = self.invoke('plan', 'lr_screen', '--seeds', '42,43', '--json')
+        self.assertEqual(lr.returncode, 0, lr.stderr)
+        self.assertEqual(len(json.loads(lr.stdout)['trials']), 8)
+
+        # 4. Reject invalid combinations cleanly.
+        for bad_args in (
+            ('plan', 'three_method_compare', '--config', 'configs/ar/h3_ar_scratch.json'),
+            ('plan', 'multiseed', '--set', 'bad_override_without_equals'),
+            ('plan', 'multiseed', '--seeds', '42,42'),
+            ('plan', 'multiseed', '--grid', 'seed=42,43'),
+            ('plan', 'sweep:lr', '--set', 'learning_rate=1e-4'),
+            ('plan', 'compare', '--set', 'learning_rate=1e-4'),
+        ):
+            with self.subTest(bad_args=bad_args):
+                self.assertNotEqual(self.invoke(*bad_args).returncode, 0)
+
     def test_named_commands_reject_hidden_choices_ambiguous_names_and_invalid_devices(self):
         for key, value in (('SEED', '99'), ('EXPERIMENT_DIR', 'old_batch'), ('DRY_RUN', '1'),
                            ('LRS', '1e-3'), ('DATA_PATH', str(self.corpus))):
@@ -167,7 +227,7 @@ os.execv(sys.executable, [sys.executable, *args])
                      ('plan', 'sweep:lr', '--grid', 'seed=42', '--grid', 'seed=43')):
             with self.subTest(args=args):
                 self.assertNotEqual(self.invoke(*args).returncode, 0)
-        original = self.workspace / 'configs/experiments/20261007_mlm_no_partner_controls.json'
+        original = self.workspace / 'configs/experiments/studies/20261007_mlm_no_partner_controls.json'
         shutil.copyfile(original, original.with_name('duplicate.json'))
         result = self.invoke('list')
         self.assertNotEqual(result.returncode, 0)
@@ -188,7 +248,7 @@ os.execv(sys.executable, [sys.executable, *args])
         retry_as_new = self.invoke('run', 'mlm_no_partner_controls', '--output', str(output))
         self.assertNotEqual(retry_as_new.returncode, 0)
         self.assertIn('use run.sh resume', retry_as_new.stderr)
-        spec_path = self.workspace / 'configs/experiments/20261007_mlm_no_partner_controls.json'
+        spec_path = self.workspace / 'configs/experiments/studies/20261007_mlm_no_partner_controls.json'
         spec = json.loads(spec_path.read_text())
         spec['trials'][0]['overrides']['seed'] = 99
         spec_path.write_text(json.dumps(spec))
