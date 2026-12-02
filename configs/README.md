@@ -1,41 +1,40 @@
 # Choosing a configuration
 
-Base configs are grouped by infilling method and, for MLM, target/context:
+Configurations are organized by infilling method (`configs/<method>/<backbone>.json`), plus reusable multi-trial templates in [`templates/`](templates/README.md):
 
-| Folder | Contents |
-| --- | --- |
-| `mlm/heavy/` | H1/H2/H3, scratch or pretrained, optionally with light-chain context; includes the H3 weighted-loss example |
-| `mlm/light/` | L1/L2/L3, scratch or ESM-2, optionally with heavy-chain context |
-| `mlm/antigen/` | SAbDab2 heavy loops with antigen and/or partner-chain context |
-| `ar/` | Autoregressive H1/H2/H3 scratch models |
-| `s2s/` | Encoder–decoder H3, scratch or ESM-2/IgBert/ProtBert encoders |
-| `experiments/` | Named multi-arm recipes; [guide](experiments/README.md), shared settings under `bases/` |
-
-`h1`–`h3` and `l1`–`l3` identify the target loop. `_lc` or `_hc` adds the
-partner chain. `_ag` uses antigen plus partner context; `_ag_lconly` is the
-partner-only control on the same SAbDab2 corpus. Check the JSON for exact settings.
-
-Run commands from the repository root:
-
-```bash
-python train.py configs/mlm/heavy/h3_scratch.json
-python train.py configs/ar/h3_ar_scratch.json
-python train.py configs/s2s/h3_s2s_esm2.json
-./scripts/run.sh list
-./scripts/run.sh plan compare
-./scripts/run.sh plan sweep:lr --config configs/s2s/h3_s2s_scratch.json
-./scripts/run.sh plan mlm_no_partner_controls
+```text
+configs/
+├── mlm/
+│   ├── scratch.json              # H3 heavy-only scratch MLM (paper protocol: max_len=384, length head, IgBert judge)
+│   ├── esm2.json                 # ESM-2 35M MLM (paper protocol: bs=4x8, lr=3e-5, length head)
+│   ├── igbert.json               # Exscientia/IgBert MLM
+│   ├── protbert.json             # Rostlab/prot_bert MLM
+│   ├── scratch_weighted.json     # Weighted core/anchor cross-entropy example
+│   └── sabdab_antigen.json       # SAbDab2 antibody+antigen example (max_len=512)
+├── ar/
+│   ├── scratch.json              # H3 heavy-only scratch AR (4L, d=128, max_len=384)
+│   └── iglm.json                 # IgLM-S fine-tuning base (model_type="iglm-s", lr=3e-5)
+├── s2s/
+│   ├── scratch.json              # H3 heavy-only scratch S2S (2+2L, d=128, max_len=384)
+│   ├── esm2.json                 # ESM-2 35M encoder + 2L scratch decoder
+│   ├── igbert.json               # IgBert encoder + 2L scratch decoder
+│   └── protbert.json             # ProtBert encoder + 2L scratch decoder
+└── templates/                    # Parameterized multi-trial experiment archetypes
 ```
 
-Suite names are unchanged. Config and data paths inside experiment specs are relative
-to the repository root, not the enclosing config folder. Historical run configs and
-plans under `results/` retain their original paths; use a fresh plan for new runs.
+All base configs default to heavy-only CDR-H3 on `data/processed/processed_oas_multi.json` (except `mlm/sabdab_antigen.json`). Vary target loop, partner context, or hyperparameters directly on the CLI (or via `--set` in `scripts/run.sh`):
 
-The October no-partner controls and context/dropout batches are complete;
-completed recipes are examples, not a launch queue. The IgLM pilot now includes
-the full replay, both zero-shot runs, four IgLM-S fine-tuning trials, all four
-random-init/size-matched control trials, both larger-IgLM fine-tuning trials and the
-adapted-checkpoint benchmark (smoke and full stage). See the
-[IgLM protocol](experiments/20261102_iglm_adaptation.md),
-[experiment guide](experiments/README.md) and [results index](../docs/RESULTS.md)
-for commands, saved evidence and current status.
+```bash
+# Single training runs (from repository root)
+python train.py configs/mlm/scratch.json
+python train.py configs/ar/scratch.json --target_region h1 --include_partner_chain true
+python train.py configs/s2s/esm2.json
+
+# Multi-trial experiments, suites, and sweeps
+./scripts/run.sh list
+./scripts/run.sh plan compare
+./scripts/run.sh plan no_partner_baseline --config configs/mlm/esm2.json --seeds 42,43
+./scripts/run.sh plan sweep:lr --config configs/s2s/scratch.json
+```
+
+Config and data paths inside JSON files resolve relative to the repository root. See the [experiment templates guide](templates/README.md) and [paper reproduction guide](../docs/REPRODUCE.md) for full multi-trial commands and protocols.

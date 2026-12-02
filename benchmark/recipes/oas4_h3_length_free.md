@@ -57,7 +57,7 @@ Preparation passed 52 CPU contract tests and real scratch-tokenizer/prompt check
 frameworks. Both user-run stages are now complete; the assistant performed artifact audits only.
 
 ```bash
-cd /mnt/hdd/pang/CDRSeqGen
+cd /path/to/CDRSeqGen
 conda activate cdrprj
 ./scripts/run.sh benchmark plan --stage smoke
 ./scripts/run.sh benchmark smoke --gpu 0 \

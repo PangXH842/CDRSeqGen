@@ -104,16 +104,14 @@ their saved run/model configs and safetensors shape headers. All use **hidden si
 | AR | 4 causal blocks | 800,256 | 0 | **800,256** |
 | S2S | 2 encoder + 2 decoder blocks | 933,120 | 0 | **933,120** |
 
-Sources: [original checkpoint recipe](../benchmark/recipes/oas4_h3_length_free.json),
-[additional-seed plan](../results/benchmark/20261009_weekend_seeds/plan.json) and
-[saved capacity export](../results/benchmark/oas4_h3_followup_20261008/capacity.json).
-Saved result links refer to locally retained research artifacts.
+Sources: [matched benchmark recipe](../benchmark/recipes/oas4_h3_length_free.json) and
+the saved capacity/seed exports produced by `benchmark/analysis/followup.py` and `benchmark/analysis/variability.py`.
 
 Use these saved settings for the main benchmark's architecture/capacity table.
 The default S2S count in the first table is a 4+4 model; the benchmark used 2+2.
 MLM's sequence-model count excludes its separately fitted length head; report
-both counts for length-free generation. The seven-seed analysis is linked from
-the [results inventory](RESULTS.md#completed-validation-evidence).
+both counts for length-free generation. See [REPRODUCE.md](REPRODUCE.md) and
+[benchmark/README.md](../benchmark/README.md) for the held-out evaluation protocol.
 
 Equal `max_len` values do not imply identical context budgets: MLM includes its
 mask slots, AR reserves answer space in the same stream, and S2S caps the encoder

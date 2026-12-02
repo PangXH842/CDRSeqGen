@@ -1,0 +1,47 @@
+cff-version: 1.2.0
+message: "If you use CDRSeqGen in your research, please cite the software and accompanying manuscript."
+type: software
+title: "CDRSeqGen: A Unified Framework for Antibody CDR Infilling and Benchmarking"
+version: 0.1.0
+date-released: 2026-12-02
+license: MIT
+keywords:
+  - antibody design
+  - CDR-H3 infilling
+  - antibody language models
+  - generative models
+  - benchmarking
+  - reproducibility
+authors:
+  - family-names: Pang
+    given-names: Xihern
+    email: pang0275@e.ntu.edu.sg
+    affiliation: "College of Computing and Data Science, Nanyang Technological University, Singapore"
+  - family-names: Ng
+    given-names: Zu Wei Jovin
+    email: jovin001@e.ntu.edu.sg
+    affiliation: "College of Computing and Data Science, Nanyang Technological University, Singapore"
+  - family-names: Lyu
+    given-names: Kuangda
+    email: lyuk001@e.ntu.edu.sg
+    affiliation: "College of Computing and Data Science, Nanyang Technological University, Singapore"
+  - family-names: Lin
+    given-names: Dehui
+    email: dehui002@e.ntu.edu.sg
+    affiliation: "College of Computing and Data Science, Nanyang Technological University, Singapore"
+  - family-names: Wang
+    given-names: Jing
+    email: c250279@e.ntu.edu.sg
+    affiliation: "College of Computing and Data Science, Nanyang Technological University, Singapore"
+  - family-names: Liu
+    given-names: Chen
+    email: chen034@e.ntu.edu.sg
+    affiliation: "College of Computing and Data Science, Nanyang Technological University, Singapore"
+  - family-names: Rashid
+    given-names: Shamima
+    email: bshamima@ntu.edu.sg
+    affiliation: "College of Computing and Data Science, Nanyang Technological University, Singapore"
+  - family-names: Kwoh
+    given-names: Chee Keong
+    email: asckkwoh@ntu.edu.sg
+    affiliation: "College of Computing and Data Science, Nanyang Technological University, Singapore"

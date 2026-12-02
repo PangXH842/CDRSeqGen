@@ -24,11 +24,11 @@ Bonferroni correction. With the IgCraft extension as the base, the family grows 
 
 ## Run it
 
-From `/mnt/hdd/pang/CDRSeqGen`. Generation takes seconds; the judge scoring of 3 x 3,000 candidates takes about 25 minutes
+From the repository root. Generation takes seconds; the judge scoring of 3 x 3,000 candidates takes about 25 minutes
 on GPU 0 and is the only GPU work.
 
 ```bash
-cd /mnt/hdd/pang/CDRSeqGen
+cd /path/to/CDRSeqGen
 RECIPE=benchmark/recipes/oas4_h3_retrieval.json
 BATCH=results/benchmark/oas4_h3_retrieval_20261012
 BASE=results/benchmark/20261009_183032_oas4_h3_igcraft_20261009_extension

@@ -8,22 +8,16 @@ READMEs for configs, tests, methods and benchmarks remain beside their implement
 
 | Guide | Purpose |
 |---|---|
-| [Environment](ENVIRONMENT.md) | Dependencies, verification and server restoration |
-| [Workflow](WORKFLOW.md) | Preprocessing, training, generation, evaluation and command history |
-| [Architecture](ARCHITECTURE.md) | Repository map, data/model conventions and extension points |
-| [Model specifications](MODELS.md) | Custom-model architecture, native IgLM backbone, defaults, benchmark settings and paper-reporting notes |
-| [Model integration](MODEL_INTEGRATION.md) | Add model families, preserve native protocols and choose backbone/method/benchmark extension points |
-| [Arguments](ARGUMENTS.md) | Training fields, defaults, validation and JSON/CLI override rules |
-| [Results](RESULTS.md) | Completed validation evidence and source artifacts |
-| [Findings](FINDINGS.md) | Detailed measurements, historical findings and limitations |
-| [Project status](PROJECT_STATUS.md) | Current handoff, manuscript work and final-evaluation decisions |
-| [Roadmap](ROADMAP.md) | Research milestones, experiment options and feature plans |
-| [Changelog](CHANGELOG.md) | Detailed AI-assisted implementation and audit history |
+| [Reproduce paper results](REPRODUCE.md) | End-to-end steps from environment setup through training, `n = 1,000` held-out test benchmarking, and CPU audits |
+| [Environment](ENVIRONMENT.md) | Dependencies, verification, and offline HuggingFace cache setup |
+| [Workflow](WORKFLOW.md) | Preprocessing, training, generation, evaluation, and command reference |
+| [Architecture](ARCHITECTURE.md) | Repository map, data/model conventions, and extension points |
+| [Model specifications](MODELS.md) | Custom-model architecture, native IgLM backbone, defaults, and benchmark settings |
+| [Model integration](MODEL_INTEGRATION.md) | Add model families, preserve native protocols, and choose backbone/method/benchmark extension points |
+| [Arguments](ARGUMENTS.md) | Training fields, defaults, validation, and JSON/CLI override rules |
 
-The roadmap's protection markers and AI access zones remain in force. Personal manual-review
-notes are kept locally and are not part of the published guides. Passing tests or moving
-files does not itself complete a manual review.
+Personal lab diaries, checklists, and working notes are kept outside Git under `local/docs/`.
 
 For implementation-specific guidance, see the [method workflow map](../cdrseqgen/methods/common/README.md),
-[experiment guide](../experiments/specs/README.md), [benchmark guide](../benchmark/README.md)
+[experiment guide](../configs/templates/README.md), [benchmark guide](../benchmark/README.md)
 and [test guide](../unit_tests/README.md).

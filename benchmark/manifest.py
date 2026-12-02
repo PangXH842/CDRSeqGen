@@ -10,7 +10,7 @@ to reconstruct `pt1` and `pt2` without exposing CDR3.
 Examples:
     python benchmark/manifest.py export \\
         --input data/processed/processed_oas_tuning.json \\
-        --output benchmark/manifests/oas_h3_test_sample_v1.json \\
+        --output benchmark/manifests/oas4_h3_test_length_free_n1000_v1.json \\
         --sample-size 25
 
     python benchmark/manifest.py regions \\

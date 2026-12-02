@@ -1,0 +1,32 @@
+{
+  "name": "multiseed",
+  "base_config": "configs/mlm/scratch.json",
+  "overrides": {
+    "include_partner_chain": false,
+    "context_dropout": 0.0,
+    "gen_eval_context_ablation": false
+  },
+  "trials": [
+    {
+      "name": "s42",
+      "overrides": {
+        "seed": 42,
+        "data_seed": 42
+      }
+    },
+    {
+      "name": "s43",
+      "overrides": {
+        "seed": 43,
+        "data_seed": 43
+      }
+    },
+    {
+      "name": "s44",
+      "overrides": {
+        "seed": 44,
+        "data_seed": 44
+      }
+    }
+  ]
+}

@@ -99,14 +99,22 @@ class GappedLeakageTests(unittest.TestCase):
             ]
             man_p = root / "manifest.json"
             cor_p = root / "corpus.json"
+            comp_p = root / "comparison.json"
             out_j = root / "out.json"
             out_m = root / "out.md"
             man_p.write_text(json.dumps(manifest))
             cor_p.write_text(json.dumps(corpus))
+            comp_p.write_text(json.dumps(dict(runs=[
+                dict(label="retrieval", records=[
+                    dict(example_id="t0", metrics=dict(edit_similarity_mean=0.50)),
+                    dict(example_id="t1", metrics=dict(edit_similarity_mean=0.30)),
+                ]),
+            ])))
 
             rc = main([
                 "--manifest", str(man_p),
                 "--data", str(cor_p),
+                "--comparison-json", str(comp_p),
                 "--thresholds", "0.85,0.80",
                 "--output-json", str(out_j),
                 "--output-md", str(out_m),
@@ -117,7 +125,12 @@ class GappedLeakageTests(unittest.TestCase):
             self.assertEqual(train_85["clean_count"], 1)
             self.assertEqual(train_85["indel_only_overlap_count"], 1)
             self.assertEqual(train_85["same_length_overlap_count"], 0)
-            self.assertIn("Indel-only", out_m.read_text())
+            sens = rep["sensitivity"][0]
+            self.assertEqual(sens["all_edit_mean"], 0.4)
+            self.assertEqual(sens["clean_by_threshold"]["0.85"], dict(n=1, edit_mean=0.3))
+            md_text = out_m.read_text()
+            self.assertIn("Indel-only", md_text)
+            self.assertIn("Edit-Similarity Sensitivity", md_text)
 
 
 if __name__ == "__main__":

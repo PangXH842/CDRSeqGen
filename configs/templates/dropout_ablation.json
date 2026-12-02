@@ -1,0 +1,43 @@
+{
+  "name": "dropout_ablation",
+  "base_config": "configs/mlm/scratch.json",
+  "overrides": {
+    "include_partner_chain": true,
+    "gen_eval_context_ablation": true,
+    "gen_judge_partner_context": "with"
+  },
+  "trials": [
+    {
+      "name": "cd00_s42",
+      "overrides": {
+        "context_dropout": 0.0,
+        "seed": 42,
+        "data_seed": 42
+      }
+    },
+    {
+      "name": "cd50_s42",
+      "overrides": {
+        "context_dropout": 0.5,
+        "seed": 42,
+        "data_seed": 42
+      }
+    },
+    {
+      "name": "cd00_s43",
+      "overrides": {
+        "context_dropout": 0.0,
+        "seed": 43,
+        "data_seed": 43
+      }
+    },
+    {
+      "name": "cd50_s43",
+      "overrides": {
+        "context_dropout": 0.5,
+        "seed": 43,
+        "data_seed": 43
+      }
+    }
+  ]
+}

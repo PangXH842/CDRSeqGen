@@ -59,7 +59,7 @@ Cluster reconstruction can take longer than the other CPU stages; progress print
 Run inside your existing `screen` session:
 
 ```bash
-cd /mnt/hdd/pang/CDRSeqGen
+cd /path/to/CDRSeqGen
 conda activate cdrprj
 ./scripts/run.sh benchmark followup plan
 ./scripts/run.sh benchmark followup run --gpu 0 \

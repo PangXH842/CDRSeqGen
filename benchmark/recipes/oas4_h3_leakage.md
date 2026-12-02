@@ -20,7 +20,7 @@ The commands below reproduce the completed batch; substitute **new directory
 names**, since these existing outputs are preserved and fresh runs refuse reuse.
 
 ```bash
-cd /mnt/hdd/pang/CDRSeqGen
+cd /path/to/CDRSeqGen
 conda activate cdrprj
 ./scripts/run.sh benchmark leakage plan
 ./scripts/run.sh benchmark leakage smoke \

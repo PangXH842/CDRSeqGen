@@ -9,12 +9,11 @@ code-review records are kept locally; reviewed source remains open to further re
 
 ## 🏗️ Repository Structure
 
-`experiments/` holds everything for configuring and running experiments (recipes, planning, execution,
-status, resume and helper tools), `cdrseqgen/` holds training and evaluation logic, and `scripts/` holds the
-shell launchers. Every experiment command follows `run.sh → python -m experiments → train.py`: named
-commands and the legacy GPU-first commands share one planner/executor, and `sweep.sh` forwards to
-`run.sh`. Single-run settings live in `configs/{mlm,ar,s2s}/`, multi-run recipes in `experiments/specs/`
-(`configs/experiments` links to it, so older paths still resolve), and resolved plans and outputs in
+`experiments/` holds the experiment planner, executor, status/resume engine, and IgLM tools, `cdrseqgen/` holds
+training and evaluation logic, `configs/` holds canonical per-backbone configs and multi-trial templates, and
+`scripts/` holds the thin shell launchers. Every experiment command follows `run.sh → python -m experiments → train.py`:
+named commands and legacy GPU-first commands share one planner/executor. Canonical per-backbone configs live in
+`configs/{mlm,ar,s2s}/`, parameterized multi-trial templates in `configs/templates/`, and resolved plans and outputs in
 `results/runs/`.
 
 Benchmark commands follow `run.sh benchmark → benchmark/run.py → adapters → scorer → analysis/plot_comparison.py`.
@@ -156,9 +155,10 @@ CDRSeqGen/
 │   │       ├── length.py           # Policies, prompts, fitted head, span sampling and eval strategies
 │   │       └── models/
 │   │           └── transformer.py  # From-scratch masked encoder — model_type "scratch"
-│   ├── eval/                   # Shared sequence metrics and strategy-based evaluation
+│   ├── eval/                   # Shared sequence metrics, developability profiling, and strategy-based evaluation
 │   │   ├── __init__.py         # ANCHOR_TRIM / MIN_CORE_COVERAGE and package responsibilities
 │   │   ├── metrics.py          # Sequence comparisons, BLOSUM provenance, confidence summaries
+│   │   ├── developability.py   # Chemical-liability & unpaired-Cys sequence profiling
 │   │   └── generative.py       # Select -> draw -> score -> judge -> report/output helpers
 │   │                           #   Strategies: draw, self_scores, judge_inputs, payload_length_policy
 │   │                           #   Judge helpers load MLM implementations when needed
@@ -173,6 +173,12 @@ CDRSeqGen/
 │       ├── confidence_figure.py      # Figure: does per-candidate confidence rank by recovery?
 │       ├── batch_table.py         # Generates validated Markdown comparison tables from a batch
 │       └── sweep_table.py         # Ranks a sweep's settings across seeds -> summary.tsv
+├── configs/                    # Canonical per-backbone configs and multi-trial templates (19 JSONs)
+│   ├── mlm/                    # scratch, esm2, igbert, protbert, scratch_weighted, sabdab_antigen
+│   ├── ar/                     # scratch, iglm
+│   ├── s2s/                    # scratch, esm2, igbert, protbert
+│   ├── templates/              # 7 parameterized multi-trial recipes + README.md
+│   └── README.md
 ├── benchmark/                  # Frozen-manifest comparisons against external baselines
 │   ├── _common.py              # Hashing, seeding, atomic writes, git state, resume checks
 │   ├── manifest.py             # Frozen CDR-H3 manifest export + IMGT flank-region sidecars
@@ -181,9 +187,9 @@ CDRSeqGen/
 │   ├── blind_check.py          # Information-budget check: hidden native fields must not affect outputs
 │   ├── adapters/               # Model/reference samplers (cdrseqgen, iglm, igcraft, retrieval) + registry.py
 │   ├── analysis/               # Post-hoc stats/bootstrap/capacity, empirical/clusters, followup, extend,
-│   │                           #   variability, leakage audit, and matched comparison plotting
-│   ├── manifests/              # Frozen validation inputs + SHA-256 sidecars (active OAS4; one-donor pilot oas_h3_*_v1)
-│   ├── recipes/                # Matched protocols, checkpoint selections and generated arm recipes
+│   │                           #   variability, developability, same-length & gapped leakage audits, plotting
+│   ├── manifests/              # Frozen validation & n=1,000 test manifests + SHA-256 sidecars
+│   ├── recipes/                # Matched protocols and held-out benchmark recipes
 │   ├── notes/                  # External baseline coverage and pretraining-overlap claim boundaries
 │   └── README.md               # Benchmark architecture, commands and protocol summary
 ├── experiments/                # Configure and run experiments: python -m experiments (see its README)
@@ -194,9 +200,8 @@ CDRSeqGen/
 │   ├── execute.py              # Lock, GPU shards, journal, resume, then the report
 │   ├── report.py               # Tables and plots after a batch
 │   ├── recipes.py              # Named recipes, plan display, refusal of hidden legacy overrides
-│   ├── specs/                  # Parameterized templates (`templates/`) + base configs (`bases/`); configs/experiments links here
-│   └── tools/                  # iglm.py (replay, make-randinit), organize_results.py
-├── data/                       # THE DATA — gitignored, ~6.7GB (raw + processed OAS/SAbDab2).
+│   └── tools/                  # iglm.py (replay, make-randinit)
+├── data/                       # THE DATA — gitignored (raw + processed OAS/SAbDab2).
 │                               #   Deliberately outside the package; configs' data_path points here.
 ├── results/                    # Ignored in git. Three tiers, by cost to regenerate:
 │   ├── runs/                   #   hours of GPU — <timestamp>[_name]/<run>/, latest -> newest
@@ -209,24 +214,23 @@ CDRSeqGen/
 ├── unit_tests/                 # CPU unit/integration tests — no downloads or research data (./scripts/unit_tests.sh).
 │   └── test_*.py               #   Named to keep "test" free for the train/validation/test split.
 ├── showcase/                   # Curated frameworks for generate.py — a hand-designed probe set,
-│   └── {h1,h3,h3_lc,l3_hc,h3_ag}.json # from VALIDATION, so repeated inspection is free;
-│                               #   stratified by H3 length, one case deliberately without a
-│                               #   native, each carrying its provenance and intent
-├── docs/assets/
-│   └── CDRSeqGen260814.drawio.png  # Project workflow diagram
+│   └── {h1,h3,h3_lc,l3_hc,h3_ag}.json # from VALIDATION, so repeated inspection is free
+├── docs/                       # User/developer guides (REPRODUCE, ENVIRONMENT, WORKFLOW, ARCHITECTURE, MODELS, ARGUMENTS)
+│   └── assets/CDRSeqGen260814.drawio.png
 ├── train.py                    # Entrypoint — dispatches to mlm, ar, or s2s
-│                               #   Dispatches on the config's "method" key; each method's own
-│                               #   main() lives in methods/<method>/train_cli.py
 ├── generate.py                 # Entrypoint — candidate generation on supplied frameworks
 ├── evaluate.py                 # Entrypoint — held-out generative evaluation (+ --judge)
 ├── fit_mlm_length.py           # Add MLM length artifacts to an older checkpoint
 ├── scripts/
 │   ├── run.sh                  # Launcher: selects the environment, then python -m experiments
-│   ├── sweep.sh                # Compatibility alias for run.sh <gpus> sweep [preset] [config]
-│   └── unit_tests.sh           # Unit test runner (sets PYTHONPATH; no GPU or data needed)
-├── env.sh
-├── README.md                   # What the project is, what it found, what is still open
-└── WORKFLOW.md                 # How to run it — preprocessing through benchmark
+│   ├── unit_tests.sh           # Unit test runner (sets PYTHONPATH; no GPU or data needed)
+│   ├── verify_env.sh           # Environment + GPU + plotting verification wrapper
+│   └── check_environment.py    # Python environment verifier
+├── env.sh                      # Fresh Conda environment installer from requirements/*.txt
+├── pyproject.toml              # Package metadata (cdrseqgen, benchmark, experiments)
+├── CITATION.cff                # Citation metadata
+├── LICENSE                     # MIT License
+└── README.md                   # Project overview, findings, and quick start
 ```
 
 ---

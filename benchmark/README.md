@@ -35,7 +35,7 @@ All adapters consume the same frozen, model-independent manifest of antibody str
 | | [`analysis/developability.py`](analysis/developability.py) | Pure-Python CDR-H3 sequence developability and chemical liability profiler (CPU-only) |
 | | [`analysis/plot_comparison.py`](analysis/plot_comparison.py) | Four-panel matched recovery, length, position, and diversity dashboard |
 | **Inputs & notes** | `manifests/` | Frozen manifests + `.sha256` sidecars: the active OAS4 ones and the earlier one-donor pilot manifests (`oas_h3_*_v1`; the paper's evidence exporter reads the validation one by this path) |
-| | `recipes/` | Matched benchmark recipes, protocols, and `generated/` arm recipes |
+| | `recipes/` | Matched benchmark recipes and protocols |
 | | [`notes/baseline_scope.md`](notes/baseline_scope.md), [`notes/pretraining_overlap.md`](notes/pretraining_overlap.md) | External baseline coverage and pretraining-overlap claim boundaries |
 
 ---
@@ -54,7 +54,7 @@ All batch commands are exposed via `./scripts/run.sh benchmark ...` (which forwa
 
 # Build a recipe from completed training batches
 python benchmark/run.py recipe --name oas4_h3_seeds --batch results/runs/BATCH \
-    --output benchmark/recipes/generated/oas4_h3_seeds.json
+    --output results/benchmark/recipes/oas4_h3_seeds.json
 
 # Export a manifest or its IMGT flank-region sidecar
 python benchmark/manifest.py export --input data/processed/processed_oas_paired.json \
@@ -80,12 +80,12 @@ Plans validate inputs, hashes, and environments without loading models. `smoke`,
 
 ## Completed OAS4 validation evidence
 
-- **Core matched benchmark** ([recipe](recipes/oas4_h3_length_free.md), [audit](../results/reviews/20261008-benchmark-full.md)): 150 validation frameworks × 20 attempts across 6 scratch MLM/AR/S2S checkpoints (seeds 42/43) and frozen IgLM — 21,000/21,000 valid, heavy-only IgBert-judged candidates.
-- **Follow-up (empirical baseline + paired CIs + capacity)** ([recipe](recipes/oas4_h3_followup.md), [audit](../results/reviews/20261008-benchmark-followup.md)): adds 3,000 training-only empirical H3 draws (24,000 total), verified H3 split clusters, 13 primary paired contrasts, and actual capacity/exposure.
+- **Core matched benchmark** ([recipe](recipes/oas4_h3_length_free.md)): 150 validation frameworks × 20 attempts across 6 scratch MLM/AR/S2S checkpoints (seeds 42/43) and frozen IgLM — 21,000/21,000 valid, heavy-only IgBert-judged candidates.
+- **Follow-up (empirical baseline + paired CIs + capacity)** ([recipe](recipes/oas4_h3_followup.md)): adds 3,000 training-only empirical H3 draws (24,000 total), verified H3 split clusters, 13 primary paired contrasts, and actual capacity/exposure.
 - **External extensions:** IgCraft ([recipe](recipes/oas4_h3_igcraft.md)) and flank-keyed retrieval references ([recipe](recipes/oas4_h3_retrieval.md)) are complete and audited.
 - **Variability & capacity:** [`analysis/variability.py`](analysis/variability.py) ([protocol](recipes/oas4_h3_variability.md)) aggregates the seven-seed runs, same-seed repeats, capacity scan, and IgCraft temperature sensitivity.
-- **Local split-overlap audit** ([recipe](recipes/oas4_h3_leakage.md), [audit](../results/reviews/20261008-leakage-audit.md)): CPU-only exhaustive same-length H3 search flags 3/150 validation benchmark frameworks and retains 14,818/15,273 test records (97.02%). External pretraining exposure remains unverified ([`notes/pretraining_overlap.md`](notes/pretraining_overlap.md)).
-- **Confirmatory held-out test (`n = 1,000`) & Tier 1 follow-ups:** Primary 28-arm held-out test (`oas4_h3_test_final_n1000.json`, 560,000 valid draws) and 2-seed `S2S ESM-2 35M` add-on (`oas4_h3_test_s2s_esm2_n1000.json`) are complete, with CPU developability profiling in `developability_n1000.md`. Tier 1 follow-up recipes (`oas4_h3_test_{mlm_esm2,iglm_s_multiseed,igcraft_t1}_n1000.json`) and held-out `context_dropout` confirmation are coordinated via `scripts/run_tier1_experiments.sh`.
+- **Local split-overlap audit** ([recipe](recipes/oas4_h3_leakage.md)): CPU-only exhaustive same-length H3 search flags 3/150 validation benchmark frameworks and retains 14,818/15,273 test records (97.02%); exact gapped Levenshtein auditing (`analysis/gapped_leakage.py`) confirms 927/1,000 gapped-clean test frameworks at `≥ 0.85` with invariant rankings. External pretraining exposure remains unverified ([`notes/pretraining_overlap.md`](notes/pretraining_overlap.md)).
+- **Confirmatory held-out test (`n = 1,000`) & follow-ups:** Primary 28-arm held-out test (`oas4_h3_test_final_n1000.json`, 560,000 valid draws) plus add-on recipes (`oas4_h3_test_{s2s_esm2,mlm_esm2,iglm_s_multiseed,igcraft_t1}_n1000.json` and `oas4_h3_test_context_dropout.json`), CPU developability profiling (`benchmark/analysis/developability.py`), and exact gapped Levenshtein leakage auditing (`benchmark/analysis/gapped_leakage.py`). See [docs/REPRODUCE.md](../docs/REPRODUCE.md) for end-to-end reproduction commands.
 
 ---
 

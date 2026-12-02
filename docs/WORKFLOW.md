@@ -2,15 +2,12 @@
 [← back to README](../README.md)
 
 *The operating manual: preprocessing, training, visualization, generation, evaluation and
-benchmarking. Use the [experiment guide](../experiments/specs/README.md) for the current
+benchmarking. Use the [experiment guide](../configs/templates/README.md) for the current
 named `list`, `plan`, `run`, `status` and `resume` interface.*
 
-**Results and their caveats live in [FINDINGS.md](FINDINGS.md), with completed batches in
-[RESULTS.md](RESULTS.md). Current work is tracked in [PROJECT_STATUS.md](PROJECT_STATUS.md).**
+**For end-to-end paper reproduction (preprocessing, training, held-out evaluation, developability, and leakage audits), see [REPRODUCE.md](REPRODUCE.md).**
 
-Some sections below preserve older commands and preparation-time status statements.
-Completed experiments are not a launch queue. The appended S2S notes are historical;
-the linked recipes and results index determine what is current.
+Some sections below preserve older suite/sweep commands alongside the current template interface.
 
 ---
 # 🚀 Workflow & Execution
@@ -25,19 +22,11 @@ the linked recipes and results index determine what is current.
 ## Step 1: Preprocessing Data
 Convert datasets into a custom "Bio-Object" JSON format, extracting the regions and preserving `ANARCI` numbering.
 
-**Data layout (2026-09-17):** Python dataset/preprocessing modules live in `cdrseqgen/datasets/`;
+**Data layout:** Python dataset/preprocessing modules live in `cdrseqgen/datasets/`;
 raw downloads and processed JSON/metadata live in root `data/raw/` and `data/processed/`.
-The existing data was moved without reprocessing. This checkout retains the gitignored symlink
-`dataset/data -> ../data`, so historical configs and absolute paths still resolve. Saved run
-configs, manifests and result provenance retain their original paths. New commands/configs use
-`data/`; preprocessing is invoked as `python -m cdrseqgen.datasets.preprocess.<source>`, or
-equivalently `python -m cdrseqgen.datasets.preprocess --source <source>` -- both run the same
-pipeline in `preprocess/__main__.py`.
-On another checkout with historical runs, recreate the compatibility path with
-`mkdir -p dataset` followed by `ln -s ../data dataset/data` if that path does not already exist.
-A directory migration does not make old experiment plans resumable under changed source code;
-start a new batch after this migration. Trial identity now uses corpus content rather than its
-location, while the resolved path remains recorded in provenance.
+Preprocessing is invoked as `python -m cdrseqgen.datasets.preprocess.<source>`, or
+equivalently `python -m cdrseqgen.datasets.preprocess --source <source>`. Trial identity
+uses corpus content (SHA-256) rather than its file location.
 
 **OAS**: the single-file example below builds the historical 21,106-pair corpus. The multi-file workflow below builds the current 152,727-pair, four-donor corpus.
 ```bash
@@ -65,7 +54,7 @@ scratch runs first and ESM-2 runs after, so striding hands each device a mix rat
 of them the whole slow tail. A single GPU behaves exactly as before, streaming to the terminal.
 
 **Run a suite against a second corpus** with `DATA_PATH=<processed.json> ./scripts/run.sh <gpu>
-<suite>`, the same override `sweep.sh` takes — no duplicate configs. The run name picks up that
+<suite>`, the same override sweep mode takes — no duplicate configs. The run name picks up that
 corpus's `dataset_tag`, so `processed_oas_multi.json` produces `h3_OAS4_ar_scratch` and can never be
 confused in a batch table with a single-donor `h3_OAS_ar_scratch`. Add a `DATASET_TAGS` entry
 *before* the general `oas` one for any new corpus; first match wins.
@@ -139,8 +128,8 @@ for example, adding `--seed 7` preserves a JSON `"gen_judge": null` and empty li
 
 **Run a Single Experiment:**
 ```bash
-CUDA_VISIBLE_DEVICES=0 python train.py configs/mlm/heavy/h3_scratch.json       # masked-LM
-CUDA_VISIBLE_DEVICES=0 python train.py configs/ar/h3_ar_scratch.json    # autoregressive
+CUDA_VISIBLE_DEVICES=0 python train.py configs/mlm/scratch.json       # masked-LM
+CUDA_VISIBLE_DEVICES=0 python train.py configs/ar/scratch.json    # autoregressive
 ```
 
 > **One entrypoint, three methods.** `train.py` dispatches on the config's `"method"` key — absent
@@ -169,12 +158,12 @@ existing showcase cases that explicitly request `target_length` need a compatibl
 environment and starts [python -m experiments](../experiments/__main__.py). The
 [planner/executor](../experiments/README.md) owns dataset validation,
 GPU scheduling, artifact checks, frozen plans and reports. Start with the
-[experiment guide](../experiments/specs/README.md) for recipe names and shared settings:
+[experiment guide](../configs/templates/README.md) for recipe names and shared settings:
 
 ```bash
 ./scripts/run.sh list
-./scripts/run.sh plan mlm_no_partner_controls --gpus 0
-./scripts/run.sh run mlm_no_partner_controls --gpus 0
+./scripts/run.sh plan no_partner_baseline --gpus 0
+./scripts/run.sh run no_partner_baseline --gpus 0
 ./scripts/run.sh status results/runs/<batch>
 ./scripts/run.sh resume results/runs/<batch> --gpus 0
 ```
@@ -182,15 +171,14 @@ GPU scheduling, artifact checks, frozen plans and reports. Start with the
 Named commands take execution choices as flags: `--gpus`, `--output` for a new
 batch, and `--data` for an explicit corpus override. Scientific settings stay in
 the recipe/base config; related recipes can share a flat base under
-`configs/experiments/bases/`. Planning writes no files; `--json` prints every merged
+`configs/{mlm,ar,s2s}/`. Planning writes no files; `--json` prints every merged
 config and the corpus/source identity. The no-argument launcher displays help.
 
-GPU-first commands and [scripts/sweep.sh](../scripts/sweep.sh) remain compatible:
+GPU-first commands remain compatible:
 
 ```bash
 ./scripts/run.sh 0 compare
-./scripts/run.sh 0,1 sweep lr configs/s2s/h3_s2s_scratch.json
-./scripts/sweep.sh 0,1 lr configs/s2s/h3_s2s_scratch.json  # identical sweep
+./scripts/run.sh 0,1 sweep lr configs/s2s/scratch.json
 DRY_RUN=1 ./scripts/run.sh 0 compare                  # inspect merged configs; write nothing
 ```
 
@@ -220,14 +208,14 @@ runner. A retry updates its trial's status rather than counting as another train
 `gen_eval_context_ablation=true` evaluates the selected checkpoint with and without partner context,
 keeping the judge's partner context fixed. It requires a partner-enabled config and generative
 evaluation. Both `generation_eval.json` and `generation_eval_without_partner.json` are required for
-completion; the batch table includes both regimes. [Screen protocol and checkpoint-evaluation commands](../configs/experiments/20260915_context_dropout.md).
+completion; the batch table includes both regimes.
 For manual evaluation use the original config with `--partner_context with|without`; use
 `--judge_partner_context with|without` to explicitly hold judge context constant. Both default to
 `trained` (the original config's context). Context choices are recorded in the output metadata and
 filename identity. The test split remains unused during this screen.
 
 **Run an experiment spec:** for a one-off controlled comparison, keep the recipe in a JSON file
-under `experiments/specs/` instead of adding a permanent suite or another shell script:
+under `configs/templates/` instead of adding a permanent suite or another shell script:
 
 ```bash
 ./scripts/run.sh plan igbert_diagnostic --gpus 0
@@ -275,7 +263,7 @@ stop options remain reusable.
 ```
 
 **S2S pretrained encoders.** Start with `s2s_esm2`. The configs under
-`configs/s2s/h3_s2s_{esm2,igbert,protbert}[_lc].json` train a pretrained bidirectional encoder plus
+`configs/s2s/{esm2,igbert,protbert}.json` (add `--include_partner_chain true` for partner context) train a pretrained bidirectional encoder plus
 our newly initialized residue decoder. These are encoder-pretrained models; the decoder has no
 pretrained weights. The encoder reads its own amino-acid ids, one native mask token, and native
 CLS/end wrappers. The decoder keeps the same 27-token vocabulary and EOS as scratch S2S.
@@ -294,9 +282,9 @@ FREEZE_ENCODER=true ./scripts/run.sh 0 s2s_esm2  # fixed encoder features; train
 ENCODER_INIT=random ./scripts/run.sh 0 s2s_esm2  # same architecture with a random encoder
 
 # Both controls work in sweep mode too. Keep each setting in its own experiment directory.
-LRS="1e-5 3e-5 1e-4" EPOCH_LIST="10" ./scripts/sweep.sh 0 lr configs/s2s/h3_s2s_esm2.json
+LRS="1e-5 3e-5 1e-4" EPOCH_LIST="10" ./scripts/run.sh 0 sweep lr configs/s2s/esm2.json
 # The corresponding config/CLI fields are encoder_init and freeze_encoder:
-CUDA_VISIBLE_DEVICES=0 python train.py configs/s2s/h3_s2s_esm2.json --freeze_encoder true
+CUDA_VISIBLE_DEVICES=0 python train.py configs/s2s/esm2.json --freeze_encoder true
 ```
 
 `hidden_size`, `num_attention_heads`, `intermediate_size`, and `num_decoder_layers` configure
@@ -368,10 +356,10 @@ date/time lives on the batch folder and isn't repeated inside.
 
 **Tag a run** with `CDRSEQGEN_RUN_SUFFIX` to distinguish runs that resolve to the same name:
 ```bash
-CDRSEQGEN_RUN_SUFFIX=ablation_noLC python train.py configs/mlm/heavy/h3_scratch.json
+CDRSEQGEN_RUN_SUFFIX=ablation_noLC python train.py configs/mlm/scratch.json
 #  -> results/<batch>/h3_OAS_scratch_ablation_noLC/
 ```
-`sweep.sh` tags every trial with its LR, warm-up, weight decay, epochs and seed, so folders are
+Sweep mode tags every trial with its LR, warm-up, weight decay, epochs and seed, so folders are
 self-describing. It groups trials with `CDRSEQGEN_RESULTS_ROOT`, writes `runs.tsv`/`summary.tsv`, and
 sets `CDRSEQGEN_SKIP_LATEST=1` so exploratory trials do not replace the main usable batch. If two runs
 still collide, the second becomes `..._2` with a logged warning; a run never silently overwrites another.
@@ -379,13 +367,13 @@ still collide, the second becomes `..._2` with a logged warning; a run never sil
 A standalone `python train.py …` sets neither environment variable and retains the normal behavior.
 Export `CDRSEQGEN_RESULTS_ROOT` yourself to group manual runs:
 ```bash
-CDRSEQGEN_RESULTS_ROOT=results/runs/my_experiment python train.py configs/mlm/heavy/h3_scratch.json
+CDRSEQGEN_RESULTS_ROOT=results/runs/my_experiment python train.py configs/mlm/scratch.json
 ```
 
 **Override a config from the CLI:** trailing flags override the JSON (they do **not** replace it), so any
 `TrainingArguments` field is tunable without writing a new config:
 ```bash
-python train.py configs/mlm/heavy/h3_scratch.json --learning_rate 3e-4 --num_train_epochs 20 --warmup_ratio 0.06
+python train.py configs/mlm/scratch.json --learning_rate 3e-4 --num_train_epochs 20 --warmup_ratio 0.06
 ```
 
 The original `masking_policy: "full_span"` remains the default: every native CDR residue is replaced
@@ -393,7 +381,7 @@ by its own mask token. Opt into mixed-mask training when training a checkpoint f
 decoding:
 
 ```bash
-python train.py configs/mlm/heavy/h3_scratch.json \
+python train.py configs/mlm/scratch.json \
     --masking_policy mixed --mixed_full_span_probability 0.5
 ```
 
@@ -410,12 +398,12 @@ so scratch, ESM-2, IgBert, and ProtBert use the same implementation. The first a
 the contribution of the hypervariable core relative to the easier loop anchors:
 
 ```bash
-python train.py configs/mlm/heavy/h3_scratch.json \
+python train.py configs/mlm/scratch.json \
     --loss_type weighted_cross_entropy \
     --core_loss_weight 2.0 --anchor_loss_weight 1.0 --anchor_trim 2
 ```
 
-or, equivalently, from a config: [`configs/mlm/heavy/h3_scratch_weighted.json`](../configs/mlm/heavy/h3_scratch_weighted.json)
+or, equivalently, from a config: [`configs/mlm/scratch_weighted.json`](../configs/mlm/scratch_weighted.json)
 is `h3_scratch.json` plus the three loss keys and nothing else, so the two differ only in objective.
 
 The weighted objective is a weighted mean over supervised tokens, so only the core-to-anchor weight
@@ -429,8 +417,8 @@ reported `core_accuracy`/`anchor_accuracy`, and original loop offsets keep the c
 under mixed masking. Loss settings and any `label_smoothing_factor` are persisted in
 `run_config.json`.
 
-**Tune on validation:** `run.sh <gpus> sweep [preset] [base_config]` runs a validation-only,
-multi-seed screen. The older `sweep.sh <gpus> [preset] [base_config]` command forwards to it:
+**Tune on validation:** `run.sh <gpus> sweep [preset] [base_config]` (or `run.sh plan sweep:<preset>`) runs a validation-only,
+multi-seed screen:
 
 | preset | grid | trials |
 |---|---|---:|
@@ -455,11 +443,11 @@ points collapse to **9** trials.
 > For a deliberate determinism control, use separate experiment folders and label it as such.
 
 ```bash
-./scripts/sweep.sh 4                      # h3 preset
-./scripts/sweep.sh 4 pilot
-SEEDS="42 43 44" LRS="3e-4 1e-3" ./scripts/sweep.sh 4
+./scripts/run.sh 4 sweep h3               # h3 preset
+./scripts/run.sh 4 sweep pilot
+SEEDS="42 43 44" LRS="3e-4 1e-3" ./scripts/run.sh 4 sweep h3
 EXPERIMENT_DIR=results/runs/my_sweep ./scripts/run.sh 4 sweep h3  # exact-plan resume
-./scripts/sweep.sh 4 loss
+./scripts/run.sh 4 sweep loss
 DRY_RUN=1 ./scripts/run.sh 4 sweep loss  # print merged trial configs, train nothing
 ```
 
@@ -472,9 +460,9 @@ env-overridable, so a preset only supplies defaults. Four knobs control what eac
 shrink the generative eval — it runs once per trial, so the 150×20 default would dominate a 9-trial
 sweep. The `loss` preset uses 100×10.
 
-**Sweeping a causal config** needs a free-running `RANK_METRIC`. `sweep.sh` is already
+**Sweeping a causal config** needs a free-running `RANK_METRIC`. Sweep mode is already
 method-neutral — it passes the base config to `train.py`, which dispatches on the config's `method`
-key, so `./scripts/sweep.sh <gpu> <preset> configs/ar/h3_ar_scratch.json` runs unmodified. But the
+key, so `./scripts/run.sh <gpu> sweep <preset> configs/ar/scratch.json` runs unmodified. But the
 defaults (`core`, and `SELECT_METRIC=core_accuracy`) are **teacher-forced**, and for a causal model
 teacher-forcing supplies the true loop prefix: a checkpoint can score 0.400 there while matching the
 native length 8% of the time free-running (2026-09-02). Use `length_match` for exact completed,
@@ -553,13 +541,12 @@ Records sit at the batch root and charts under `figures/`, the same split `resul
 |---|---|---|
 | `batch_table.py` | `run.sh` | `<batch>/batch_tables.md` — every README comparison table |
 | `batch_figure.py` | `run.sh` | `<batch>/figures/batch_<ds>.png` — one dashboard per dataset |
-| `sweep_table.py` | `sweep.sh` | `<sweep>/summary.tsv` — settings ranked across seeds |
-| `sweep_figure.py` | `sweep.sh` | `<sweep>/figures/objective_comparison.png` — settings × seeds |
+| `sweep_table.py` | `run.sh` (sweep) | `<sweep>/summary.tsv` — settings ranked across seeds |
+| `sweep_figure.py` | `run.sh` (sweep) | `<sweep>/figures/objective_comparison.png` — settings × seeds |
 
 Both steps are guarded in the shell: a batch that already trained cannot be spoiled by a reporting
 failure, and any of the four can be re-run against a finished directory at any time. That matters for
-`sweep_table` in particular — it used to be a heredoc at the end of `sweep.sh`, so an interrupted
-sweep produced no summary at all, even though every finished trial was already on disk.
+`sweep_table` in particular — an interrupted sweep can still be summarized from every finished trial already on disk.
 
 `results/figures/` stays for what does **not** belong to one batch: hand-picked charts for this
 README, and ad-hoc comparisons spanning several batches (the two CLIs below still default there).
@@ -725,7 +712,7 @@ the generative metrics — overall **and bucketed by H3 length**, since difficul
 
 ```bash
 python evaluate.py \
-    --config configs/mlm/heavy/h3_esm2.json \
+    --config configs/mlm/esm2.json \
     --model_dir results/20260710/20260710_184547_h3_OAS_esm2_t12_35M_UR50D \
     --num_examples 150 --stratify --num_samples 20 \
     --top_p 0.9 \
@@ -746,11 +733,11 @@ or fully inferred sweep:
 
 ```bash
 # inclusive range; either min or max may be omitted
-python evaluate.py --config configs/mlm/heavy/h3_esm2.json --model_dir results/path/to/run \
+python evaluate.py --config configs/mlm/esm2.json --model_dir results/path/to/run \
     --length_mode bounded --min_length 11 --max_length 15 --num_samples 20
 
 # no native mask count is supplied to generation
-python evaluate.py --config configs/mlm/heavy/h3_esm2.json --model_dir results/path/to/run \
+python evaluate.py --config configs/mlm/esm2.json --model_dir results/path/to/run \
     --length_mode inferred --num_samples 20
 ```
 
@@ -911,158 +898,3 @@ sidecar containing the input/filter/split settings and a SHA-256 hash of the pro
 full funnel, split caveats, multi-donor guidance, and output schema are documented in
 [WORKFLOW.md, Step 1](WORKFLOW.md#step-1-preprocessing-data).
 
----
-
-## Historical S2S experiment notes
-
-The following September preparation notes were moved from the README on 26 October 2026.
-Preserve them as protocol and diagnostic history. Several commands describe batches
-that later completed; use [RESULTS.md](RESULTS.md) and [PROJECT_STATUS.md](PROJECT_STATUS.md)
-for current completion status before planning further work.
-
-### S2S pretrained encoders: results and next runs
-
-From the repository root, the combined suite is equivalent to listing all three model suites:
-
-```bash
-DRY_RUN=1 ./scripts/run.sh 0 s2s_plm   # inspect the plan; no training or result files
-./scripts/run.sh 0 s2s_plm            # same as: 0 s2s_esm2 s2s_igbert s2s_protbert
-# With multiple available GPUs:
-# ./scripts/run.sh 0,1,2 s2s_plm
-```
-
-This schedules **six H3/OAS4 validation runs**: ESM-2, IgBert, and ProtBert, each with and without
-partner-chain context. One GPU runs them sequentially; multiple GPUs run separate trials.
-Defaults fine-tune the pretrained encoder and train a new 128-wide, two-layer residue decoder:
-LR 3e-5, warmup 0.06, weight decay 0.01, effective batch 32, and up to ten epochs with early stopping.
-These are initial settings, not tuned optima. Each run performs generative evaluation afterward
-(150 frameworks × 20 candidates, top_p 0.9, seed 42, IgBert judge).
-
-`FREEZE_ENCODER=true` keeps the encoder fixed; `ENCODER_INIT=random` gives a matching architecture
-with random encoder weights. Both controls work in suite and sweep mode. The default matrix is
-complete; tune and repeat promising settings across seeds before claiming a pretraining benefit.
-See [the workflow](WORKFLOW.md#step-2-training--batch-experimentation) for control and sweep commands.
-
-**Completed:** the [first full S2S PLM matrix](../results/runs/20260913_151152_463868_s2s_plm/batch_tables.md)
-finished all six runs, including full ProtBert training and evaluation. All runs reached ten epochs;
-each produced 3,000/3,000 nonempty, complete candidates with full judge coverage (18,000 total).
-These are seed-42 **validation** results, not held-out test results:
-
-| Encoder | Partner context | Judge perplexity ↓ | Exact length (%) ↑ | Length MAE ↓ | Generated core recovery (%) ↑ | Recovery frameworks / 150 |
-|---|---|---:|---:|---:|---:|---:|
-| ESM-2 | No | 3.441 | 8.93 | 3.832 | 21.95 | 117 |
-| ESM-2 | Yes | 3.609 | 9.07 | 3.708 | 19.99 | 111 |
-| IgBert | No | 3.499 | 8.10 | 3.915 | 20.84 | 113 |
-| IgBert | Yes | 4.132 | 6.70 | 4.364 | 13.33 | 106 |
-| ProtBert | No | 3.471 | 7.77 | 4.010 | 19.87 | 111 |
-| ProtBert | Yes | 3.623 | 7.20 | 4.081 | 20.16 | 103 |
-
-Generated core recovery is conditional on length-matched candidates; the contributing framework
-populations differ. The [earlier scratch comparison](../results/runs/20260908_173143_compare/batch_tables.md)
-scored **3.215 / 3.250** judge perplexity without / with partner context. No PLM setting improves
-that metric here, but capacities, optimizer settings, and epoch budgets differ, so this does not
-isolate the effect of pretraining. Five PLM runs achieved their best teacher-forced core recovery at
-epoch 10; ESM-2 + partner peaked at epoch 7. A ten-epoch screen does not establish convergence.
-
-**Stability and comparative performance are separate questions.** The collapse described below
-is a stability failure in one of six runs. All six PLM settings also score worse than the earlier
-scratch reference on judge perplexity; the collapse alone does not explain that broader result.
-These measurements describe the tested settings, but do not isolate the effect of pretraining:
-PLMs had a ten-epoch budget against scratch's twenty, five PLM runs reached their best
-teacher-forced core recovery at the final epoch, and tuning effort and model capacities differ.
-ESM-2 t12, the smallest encoder tested, has the lowest PLM judge perplexity. Budget and optimizer
-settings are possible explanations for this ordering; architecture and pretrained representations
-remain possible explanations too. A comparison with matched data/evaluation protocols and comparable
-tuning budgets would assess the complete systems more fairly. Pretrained-versus-random initialization
-of the same encoder architecture is the more direct control for the contribution of pretraining.
-
-**September 17 status:** all 12 context-dropout trials and all four ESM-2 LR trials are complete. The [September 15–17 review](../results/misc/reviews/0915-0917-review.md) verifies their saved models, matched generation populations and scoring coverage. Dropout improves robustness to a missing partner at a small context-present edit cost (§14); `1e-4` improves ESM-2 teacher-forced recovery and judge perplexity without a consistent edit-similarity gain over `3e-5` (§15). Generation from the three earlier IgBert diagnostic checkpoints remains pending.
-
-**Next steps:**
-
-1. **IgBert + partner: representation collapse confirmed** by the
-   [September 14 checkpoint diagnostics](../results/misc/diagnostics/20260914_igbert/REPORT.md).
-   On 256 validation examples, swapping the framework or partner changes no predicted tokens;
-   final encoder representations are nearly constant. The no-partner checkpoint and original
-   pretrained encoder retain input variation. Training/validation inputs fit within 234 tokens
-   (cap 384), ruling out truncation for this corpus. The initiating event remains unresolved;
-   the epoch-2 loss/anchor deterioration is the leading interval to investigate. Next compare the
-   completed original-LR, lower-LR and frozen-encoder diagnostic checkpoints generatively.
-   All three retained conditioning through epoch 3; replication is still needed to estimate
-   collapse incidence. The separate AR/S2S context-dropout screen is now complete (§14).
-2. Add the **matched no-partner training controls** before varying their optimizer. The
-   partner-present ESM-2 LR screen is complete (§15). The older command below is an optional
-   no-partner LR follow-up, not the completed batch: three LRs × two seeds, up to 20 epochs,
-   with generative evaluation enabled. Checkpoint selection remains teacher-forced core recovery;
-   sweep ranking uses judge perplexity. Inspect recovery, length, and coverage alongside that ranking.
-3. Compare promising settings with **random initialization of the same encoder architecture** and
-   **frozen pretrained encoders**, using comparable tuning budgets, then replicate finalists across
-   additional seeds. Keep the test split untouched during selection.
-4. **Compare tuned scratch S2S and PLM systems under a matched protocol.** Use the same corpus,
-   split, evaluation examples, decoding settings, and scorer, with comparable tuning effort and
-   explicit training budgets. Matching epoch budgets controls data exposure; it does not match
-   compute across model sizes. Running the arms in one batch simplifies bookkeeping, but consistent
-   protocol and provenance also permit comparison across batches. This comparison measures the
-   complete systems; step 3's same-architecture initialization control addresses pretraining.
-
-The immediate diagnostic [experiment spec](../configs/experiments/20260914_igbert_diagnostic.json) reuses the IgBert + partner config for three arms: trainable at
-LR 3e-5, trainable at 1e-5, and frozen pretrained encoder at 3e-5. Seed 42, context dropout 0,
-and the original ten-epoch scheduler horizon are retained; a callback stops training after epoch 3.
-All three epoch checkpoints are retained, including optimizer state. Generation is disabled for
-this diagnostic run. `conditioning_probe.jsonl` records projected encoder variation and sensitivity
-to swapping whole encoder memories between 16 fixed validation examples, before training, every
-250 optimizer steps, and at epoch ends. These probes do not select checkpoints or alter training RNG.
-The frozen arm still trains its projection and decoder. Do not set `FREEZE_ENCODER` or `ENCODER_INIT`
-globally in spec mode; put seed and encoder controls in the file. The recipe is an experiment
-record, separate from the permanent suite catalog. Generic diagnostics remain available to future runs.
-
-**How to read it.** The trainable-3e-5 arm is intended to reproduce the original first three epochs
-with the same seed, data seed, context dropout and scheduler horizon. If it does not collapse,
-report that the failure was not reproduced under this rerun; a fixed seed alone does not establish
-identical numerical execution. The lower-LR and frozen arms still provide stability and conditioning
-measurements, but a non-collapsing reproduction control would prevent claiming that those changes
-averted the original failure on the basis of this comparison alone.
-
-The earlier checkpoint diagnostic used 256 validation examples and swapped raw framework flanks;
-it observed ~28.67% changed argmax tokens (mean absolute logit change ~0.577) for the no-partner
-checkpoint versus 0% (~6.6e-7) for the collapsed checkpoint. The running callback uses 16 fixed
-validation examples and swaps entire encoder memories, including partner context. Those historical
-values illustrate the failure; they do not calibrate a pass threshold for the callback. Interpret
-projected encoder variation and swap sensitivity together over training. No numerical pass/fail
-criterion was specified before this batch started. Any threshold chosen from these traces is
-exploratory and should be fixed before a subsequent confirmation run.
-
-With 122,181 training records, microbatch 4 and accumulation 8, this run has **3,819 optimizer
-steps per epoch**, including the final partial accumulation window. Three complete epochs produce
-45 periodic probes at 250-step intervals, plus one initial and three epoch-end probes: **49 records
-per arm**. The original training-loss transition was logged around epochs 1.83–2.09; validation
-anchor accuracy was measured at epoch boundaries, falling from 88.19% at epoch 1 to 81.35% at
-epoch 2. The probes can narrow the transition interval but do not identify its exact update.
-
-Each retained checkpoint in the earlier fully trainable IgBert run occupied approximately
-**4.69 GiB**, including optimizer state. The frozen arm still saves the full encoder weights,
-but its optimizer state covers only the trainable projection and decoder, so its checkpoints
-should be smaller. Budget the two trainable arms and the frozen arm separately, plus final
-model exports and logs; multiplying the fully trainable checkpoint size by all nine checkpoints
-overestimates the expected total.
-
-```bash
-DRY_RUN=1 ./scripts/run.sh 0 spec configs/experiments/20260914_igbert_diagnostic.json
-./scripts/run.sh 0 spec configs/experiments/20260914_igbert_diagnostic.json
-# Or run the three arms concurrently on three available GPUs:
-# ./scripts/run.sh 0,1,2 spec configs/experiments/20260914_igbert_diagnostic.json
-```
-
-After reviewing stability, the ESM-2 tuning command is:
-
-```bash
-# Inspect the six-trial plan first; remove DRY_RUN=1 to launch. Choose available GPU IDs.
-DRY_RUN=1 LRS="1e-5 3e-5 1e-4" SEEDS="42 43" EPOCH_LIST="20" \
-GEN_EVAL=true RANK_METRIC=judge_ppl \
-./scripts/sweep.sh 0 lr configs/s2s/h3_s2s_esm2.json
-```
-
-The [scratch S2S LR screen](../results/runs/20260907_204721_sweep_lr/summary.tsv) and the earlier
-six-run MLM/AR/S2S comparison are also complete. The 414-test CPU suite passed on September 10;
-that historical check and the completed GPU matrix establish execution coverage, not biological
-quality or a pretraining advantage.

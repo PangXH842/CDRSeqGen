@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # One launcher for named experiments, legacy suite/sweep commands and the benchmark tools: python -m experiments.
 #   ./scripts/run.sh list
-#   ./scripts/run.sh plan mlm_no_partner_controls --gpus 0
-#   ./scripts/run.sh run mlm_no_partner_controls --gpus 0
+#   ./scripts/run.sh plan no_partner_baseline --gpus 0
+#   ./scripts/run.sh run no_partner_baseline --gpus 0
 #   ./scripts/run.sh status results/runs/<batch>
 #   ./scripts/run.sh resume results/runs/<batch> --gpus 0
 #   ./scripts/run.sh benchmark plan --stage smoke

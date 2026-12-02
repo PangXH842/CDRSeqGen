@@ -98,7 +98,7 @@ def read_plan(batch):
     """Read a planned batch; historical unplanned folders cannot be resumed."""
     path = batch / 'plan.json'
     if not path.is_file():
-        raise ValueError(f'{batch} has no plan.json; historical results remain in RESULTS.md')
+        raise ValueError(f'{batch} has no plan.json; only planned experiment batches can be resumed')
     plan = json.loads(path.read_text())
     if (not isinstance(plan, dict) or plan.get('schema_version') != 1
             or plan.get('mode') not in {'suite', 'sweep'}

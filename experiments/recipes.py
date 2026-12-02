@@ -25,8 +25,7 @@ LEGACY_OVERRIDES = {
 }
 
 SPEC_SOURCES = (
-    ('template', Path('experiments/specs/templates')),
-    ('recipe', Path('experiments/specs')),
+    ('template', Path('configs/templates')),
 )
 
 
@@ -97,7 +96,7 @@ def make_plan(args):
         if set_entries or seeds_arg is not None:
             raise ValueError('Use --grid for sweep:PRESET (e.g. --grid seed=42,43)')
         preset = args.experiment.removeprefix('sweep:')
-        base = args.config or 'configs/mlm/heavy/h3_scratch.json'
+        base = args.config or 'configs/mlm/scratch.json'
         for entry in args.grid:
             dimension, separator, values = entry.partition('=')
             if not separator or dimension not in DIMENSIONS:

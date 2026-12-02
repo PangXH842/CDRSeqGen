@@ -59,7 +59,7 @@ class DiagnosticsTests(unittest.TestCase):
     def test_suite_controls_and_schedule(self):
         spec = dict(
             name='igbert_diagnostic',
-            base_config='configs/s2s/h3_s2s_igbert_lc.json',
+            base_config='configs/s2s/igbert.json',
             overrides=dict(num_train_epochs=10, diagnostic_stop_epoch=3, save_total_limit=None, run_generative_eval=False),
             trials=[
                 dict(name='orig', overrides=dict(learning_rate=3e-5, freeze_encoder=False)),

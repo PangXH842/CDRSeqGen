@@ -25,7 +25,7 @@ def build_plan(arguments, env, *, spec_options=None):
         if len(rest) > 3:
             raise ValueError("Usage: run.sh <gpus> sweep [preset] [base_config]")
         mode, name = "sweep", rest[1] if len(rest) > 1 else "h3"
-        base = rest[2] if len(rest) > 2 else "configs/mlm/heavy/h3_scratch.json"
+        base = rest[2] if len(rest) > 2 else "configs/mlm/scratch.json"
         trials, rank = sweep_trials(name, base, env)
     else:
         mode, name = "suite", "_".join(dict.fromkeys(rest))

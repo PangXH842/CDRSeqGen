@@ -39,31 +39,22 @@ Supporting guides live in [docs/](docs/README.md).
 
 | Read | Purpose |
 |---|---|
-| [Environment setup](docs/ENVIRONMENT.md) | Dependencies, server restoration, data/cache transfer and verification |
-| [Workflow manual](docs/WORKFLOW.md) | Preprocessing, training, generation, evaluation and historical run recipes |
-| [Argument reference](docs/ARGUMENTS.md) | Shared and method-specific fields, defaults, validation and config/CLI overrides |
-| [Experiment guide](experiments/specs/README.md) | Named batches, planning, execution, status and resume |
-| [Architecture reference](docs/ARCHITECTURE.md) | Full repository map, data layout and extension points |
-| [Model specifications](docs/MODELS.md) | Custom Transformer comparison, native IgLM backbone, builder defaults and saved benchmark architecture/counts |
-| [Model integration](docs/MODEL_INTEGRATION.md) | Future-model hooks, registry wiring, native protocols and backbone/method/benchmark extension choices |
-| [Method workflow map](cdrseqgen/methods/common/README.md) | Call graph, stage ownership and the manual review sequence |
-| [Results index](docs/RESULTS.md) | Completed evidence and links to source artifacts |
-| [Detailed findings](docs/FINDINGS.md) | Measurements, protocols, historical findings and limitations |
-| [Project status](docs/PROJECT_STATUS.md) | Research handoff, manuscript tasks and final-evaluation decisions |
-| [Roadmap](docs/ROADMAP.md) | Research milestones, experiment options and feature plans |
-| [Benchmark guide](benchmark/README.md) | Adapter contracts, matched evaluation and scoring |
-| [Test guide](unit_tests/README.md) | Offline CPU checks and their coverage |
-| [Changelog](docs/CHANGELOG.md) | Detailed AI-assisted implementation and audit history |
+| [Reproduce paper results](docs/REPRODUCE.md) | End-to-end steps to reproduce the held-out `n = 1,000` benchmark, context-dropout, developability, and gapped-leakage audits |
+| [Environment setup](docs/ENVIRONMENT.md) | Dependencies, offline HuggingFace cache setup, and verification |
+| [Workflow manual](docs/WORKFLOW.md) | Preprocessing, training, generation, evaluation, and CLI recipes |
+| [Argument reference](docs/ARGUMENTS.md) | Shared and method-specific fields, defaults, validation, and config/CLI overrides |
+| [Experiment guide](configs/templates/README.md) | Parameterized templates (`configs/templates/`), planning, execution, status, and resume |
+| [Architecture reference](docs/ARCHITECTURE.md) | Full repository map, data layout, and extension points |
+| [Model specifications](docs/MODELS.md) | Custom Transformer comparison, native IgLM backbone, defaults, and benchmark architecture counts |
+| [Model integration](docs/MODEL_INTEGRATION.md) | Future-model hooks, registry wiring, native protocols, and extension choices |
+| [Method workflow map](cdrseqgen/methods/common/README.md) | Call graph and stage ownership across MLM, AR, and S2S |
+| [Benchmark guide](benchmark/README.md) | Adapter contracts, matched evaluation, scoring, developability, and leakage audits |
+| [Test guide](unit_tests/README.md) | Offline CPU unit tests and coverage (`bash scripts/unit_tests.sh`) |
 
-<a id="current-handoff--2026-10-23"></a>
+## Citation & Reproducibility
 
-## Current handoff
-
-1. **Tier 1 held-out `n = 1,000` follow-up GPU experiments are complete** (`MLM ESM-2` 2 seeds, 3-seed `IgLM-S` vs. same-arch random-init controls, `IgCraft T = 1.0`, developability audit, and 40-evaluation held-out `context_dropout` confirmation across 20 checkpoints) and folded into the 10-page two-column manuscript (`../paper/manuscript/main.pdf`, 14-page `supplement.pdf`, Tables S1–S27).
-2. **Present iAIM 2026 Poster `DR04`** (Fri 4 Dec 2026, 12:54–13:04; 5-page spoken script & Q&A cue sheet at `../paper/iaim2026/poster/iAIM2026_DR04_Pitch_and_QA_Cheatsheet.docx`).
-3. **Continue manual code review** per local checklist (`local/docs/RECLAMATION.md`; new optimization blocks in already-reviewed `sampling.py` files are tagged `[REVISED 2026-11-27]`).
-
-All experiments remain user-run. See [project status](docs/PROJECT_STATUS.md) and [docs/CHANGELOG.md](docs/CHANGELOG.md) for detailed logs.
+- Follow [docs/REPRODUCE.md](docs/REPRODUCE.md) to reproduce the paper's held-out `n = 1,000` OAS4 benchmark, developability profiling, context-dropout ablations, and exact gapped Levenshtein split-overlap audit.
+- Citation metadata is provided in [CITATION.cff](CITATION.cff); the codebase is released under the [MIT License](LICENSE).
 
 ## ⚙️ Environment Setup
 
@@ -104,7 +95,7 @@ Discover and inspect batches before selecting a run:
 ```
 
 `list` and `plan` do not launch training. `BATCH` is the saved batch directory to inspect.
-The [experiment guide](experiments/specs/README.md) documents `run`, `resume`, recipes
+The [experiment guide](configs/templates/README.md) documents `run`, `resume`, recipes
 and the distinction between restarting an unfinished trial and continuing an optimizer checkpoint.
 The [workflow manual](docs/WORKFLOW.md) covers the individual commands and output artifacts.
 
@@ -143,17 +134,18 @@ decoder-selection `print()` messages bypass logging handlers.
 ## 🏗️ Repository Structure
 
 ```text
-docs/                       Project guides, research notes and implementation history
-configs/                    Single-run settings and named experiment recipes
+docs/                       User/developer guides (REPRODUCE, ENVIRONMENT, WORKFLOW, ARCHITECTURE, MODELS, ARGUMENTS)
+configs/                    Canonical per-backbone configs ({mlm,ar,s2s}/) and multi-trial templates (templates/)
+experiments/                Multi-trial planner, executor, resume engine, and IgLM utilities (python -m experiments)
 cdrseqgen/datasets/         Source preprocessing and method-specific dataset views
 cdrseqgen/methods/          Registry, common workflows, and mlm/ar/s2s implementations
-cdrseqgen/eval/             Shared sequence metrics, scoring loops and reports
-cdrseqgen/visualization/    Tables, plots and experiment dashboards
-scripts/                   Experiment and maintenance command interfaces
-benchmark/                 External/local adapters, frozen protocols and shared scoring
-data/                      Raw inputs and processed corpora
-results/                   Saved plans, checkpoints, candidates, scores and audits
-unit_tests/                Offline CPU regression checks
+cdrseqgen/eval/             Shared sequence metrics, developability profiling, scoring loops, and reports
+cdrseqgen/visualization/    Tables, plots, and experiment dashboards
+benchmark/                  External/local adapters, frozen manifests/recipes, scoring, and leakage audits
+scripts/                    Thin shell entrypoints (run.sh, unit_tests.sh, verify_env.sh)
+data/                       Raw inputs and processed corpora (gitignored)
+results/                    Saved plans, checkpoints, candidates, scores, and audits (gitignored)
+unit_tests/                 Offline CPU regression suite (973 tests)
 ```
 
 The [full architecture reference](docs/ARCHITECTURE.md) describes individual modules,
@@ -162,32 +154,34 @@ context placement, backbone conventions and extension points. The
 
 ## 📊 Findings
 
-The matched length-free CDR-H3 benchmark compares 21 seven-seed compact scratch models (`0.80–0.93M`), adapted checkpoints, frozen external baselines (`IgLM`, `IgCraft`), and training-only references under heavy-chain flanks and a frozen heavy-only IgBert judge (**20 attempts/framework**, no native length or partner chain):
+The matched length-free CDR-H3 benchmark compares 21 seven-seed compact scratch models (`0.80–0.93M`), pretrained/adapted checkpoints (`IgLM-S`, `ESM-2 35M`), same-architecture random-init controls, frozen external baselines (`IgLM`, `IgCraft`), and training-only references under heavy-chain flanks and a frozen heavy-only IgBert judge (**20 attempts/framework**, no native length or partner chain):
 
 | System / reference | Val edit sim. (`n = 150`) | Held-out test edit sim. (`n = 1,000`, 999 H3 clusters) | Major-liability-free (`n = 1,000`) |
 |---|---:|---:|---:|
 | MLM / S2S / AR (scratch, 7 seeds) | 0.3918 / 0.3882 / 0.3868 | **0.3938 / 0.3935 / 0.3927** | 78.7% / 91.3% / 91.2% |
-| IgLM-S fine-tuned (`lr 3e-5`, 1 seed) | 0.3917 | **0.3946** *(PPL 2.802)* | 90.7% |
-| S2S ESM-2 35M (no partner, 2 seeds) | — | **0.3925** *(PPL 3.340)* | 91.1% |
-| IgLM (zero-shot) / IgCraft (`T = 0.1`) | 0.3880 / 0.3769 | **0.3918 / 0.3854** | 90.4% / 74.4% |
+| IgLM-S fine-tuned (`lr 3e-5`, 3 seeds) | 0.3894 *(s42: 0.3917)* | **0.3939** *(PPL 2.791; s42: 0.3946)* | 91.1% |
+| IgLM-S random-init control (`lr 1e-4`, 3 seeds) | 0.3894 | **0.3939** *(PPL 2.824)* | 91.6% |
+| MLM / S2S ESM-2 35M (no partner, 2 seeds) | — | **0.3934 / 0.3925** *(PPL 7.593 / 3.340)* | 77.4% / 91.1% |
+| IgLM (zero-shot) / IgCraft (`T = 0.1`; `T = 1.0`) | 0.3880 / 0.3769 | **0.3918 / 0.3854** *(`T=1.0`: 0.3556)* | 90.4% / 74.4% |
 | Primary flank retrieval (`FR3/FR4`) | 0.3589 | **0.3652** *(74–80% of gain)* | 89.3% |
 | Unconditional training-H3 sampling | 0.2817 | **0.2848** *(PPL 5.049)* | *(Native H3: 90.0%)* |
 
-On the confirmatory `n = 1,000` held-out test set (560,000 valid draws across 28 primary arms + 40,000 S2S ESM-2 draws), all learned systems beat primary retrieval, and MLM, S2S, AR, and IgLM all significantly outperform IgCraft under 16-contrast family-adjusted crossed CIs, while scratch pairwise and scratch-vs-IgLM family intervals span zero. Developability profiling (`benchmark/analysis/developability.py`) reveals that independent MLM emits 7.70% unpaired cysteines (vs. 0.18–0.34% for sequential AR/S2S/IgLM and 1.90% native), while `context_dropout = 0.5` rescues bidirectional partner-context lock-in across architectures. See [docs/RESULTS.md](docs/RESULTS.md) and [docs/FINDINGS.md](docs/FINDINGS.md).
+On the confirmatory `n = 1,000` held-out test set (560,000 valid draws across 28 primary arms plus multi-seed pretrained/random-init/sampler and context-dropout controls), all learned systems beat primary retrieval, and MLM, S2S, AR, and IgLM all significantly outperform IgCraft under 16-contrast family-adjusted crossed CIs, while scratch pairwise and scratch-vs-IgLM family intervals span zero. Developability profiling (`benchmark/analysis/developability.py`) reveals that independent parallel MLM emits **7.70–7.99% unpaired cysteines** (both scratch and ESM-2 35M, vs. **0.11–0.34%** for sequential AR/S2S/IgLM and 1.90% native), while training-time `context_dropout = 0.5` rescues missing-partner degradation across all four families (scratch MLM/AR/S2S and 4-seed S2S ESM-2 35M; 799,999/800,000 valid draws) at `≤ 0.0012` partner-present cost. See [docs/REPRODUCE.md](docs/REPRODUCE.md) for the end-to-end paper reproduction guide.
 
 ## ⚠️ Current Issues
 
-### Open problems
+### Scope & limitations
 
-- Current headline comparisons use validation data; final held-out evaluation remains pending.
-- Representative H3 clustering leaves residual cross-split similarity. The local audit
-  flags 3/150 benchmark frameworks; 14,818/15,273 test records meet its exclusion rule.
-  Different-length/gapped similarity and external pretraining exposure remain unresolved.
+- Representative H3 clustering leaves residual cross-split similarity. Exhaustive same-length
+  auditing (`benchmark/analysis/leakage.py`) retains 14,818/15,273 test records, and exact
+  gapped Levenshtein auditing (`benchmark/analysis/gapped_leakage.py`) finds 927/1,000
+  gapped-clean frameworks at `≥ 0.85` (rankings and margins are invariant on the clean subset).
+  External pretraining exposure of third-party checkpoints (IgLM, IgCraft, ESM-2, IgBert)
+  remains unverified ([`benchmark/notes/pretraining_overlap.md`](benchmark/notes/pretraining_overlap.md)).
 - Confidence intervals account for their declared framework/seed populations; repeated
-  candidate-generation variability is unmeasured. Historical studies retain their own limits.
-- Sequence similarity and judge scores do not establish structure or binding quality.
-- Detailed manual code review continues. Shared scoring edge cases remain documented in
-  [the research notes](docs/FINDINGS.md#open-problems).
+  candidate-generation variability is bounded separately by same-seed repeats.
+- Sequence similarity, developability heuristics, and language-model judge scores do not
+  establish 3D structure or antigen-binding affinity.
 
 ### How to read the numbers
 
@@ -199,85 +193,13 @@ On the confirmatory `n = 1,000` held-out test set (560,000 valid draws across 28
 | Generative report mean ± SD | Equal-weight contributing frameworks and population SD; not a confidence interval |
 
 Teacher-forced validation recovery and generated-candidate recovery are separate stages.
-`novelty_mean = 1 - AAR` measures difference from the native loop. Historical findings,
-metric populations and protocol caveats are preserved in [FINDINGS.md](docs/FINDINGS.md).
-
-<details>
-<summary>Earlier README section links</summary>
-
-These sections now live in the linked guides; their previous README anchors are retained.
-
-- <a id="contents"></a>[Contents](#documentation)
-
-- <a id="oas-paired-repertoires"></a>[OAS paired repertoires](docs/WORKFLOW.md#oas-paired-repertoires)
-
-- <a id="sabdab2-antibody-antigen-pairs"></a>[SAbDab2 antibody-antigen pairs](docs/WORKFLOW.md#sabdab2-antibody-antigen-pairs)
-
-- <a id="s2s-pretrained-encoders-results-and-next-runs"></a>[S2S pretrained encoders: results and next runs](docs/WORKFLOW.md#s2s-pretrained-encoders-results-and-next-runs)
-
-- <a id="1-model-choice-doesnt-matter-is-only-true-in-two-of-three-regimes"></a>[1. "Model choice doesn't matter" is only true in two of three regimes](docs/FINDINGS.md#1-model-choice-doesnt-matter-is-only-true-in-two-of-three-regimes)
-
-- <a id="2-cdr-h3-is-the-only-hard-loop--but-the-other-five-are-easier-than-they-look"></a>[2. CDR-H3 is the only hard loop — but the other five are easier than they look](docs/FINDINGS.md#2-cdr-h3-is-the-only-hard-loop--but-the-other-five-are-easier-than-they-look)
-
-- <a id="3-the-standard-metric-misleads-anchor-inflation"></a>[3. The standard metric misleads (anchor inflation)](docs/FINDINGS.md#3-the-standard-metric-misleads-anchor-inflation)
-
-- <a id="4-sequence-context--partner-chain-and-antigen--gives-no-measurable-benefit"></a>[4. Sequence context — partner chain and antigen — gives no measurable benefit](docs/FINDINGS.md#4-sequence-context--partner-chain-and-antigen--gives-no-measurable-benefit)
-
-- <a id="5-the-homology-leak-was-real-but-immaterial-for-h3"></a>[5. The homology leak was real but immaterial *for H3*](docs/FINDINGS.md#5-the-homology-leak-was-real-but-immaterial-for-h3)
-
-- <a id="6-the-clustered-split-controls-h3-and-nothing-else--so-the-099s-are-retrieval"></a>[6. The clustered split controls H3 and nothing else — so the ~0.99s are retrieval](docs/FINDINGS.md#6-the-clustered-split-controls-h3-and-nothing-else--so-the-099s-are-retrieval)
-
-- <a id="7-recovery-and-design-quality-disagree--high-aar-can-mean-a-perfect-copier"></a>[7. Recovery and design quality disagree — high AAR can mean a perfect copier](docs/FINDINGS.md#7-recovery-and-design-quality-disagree--high-aar-can-mean-a-perfect-copier)
-
-- <a id="8-a-model-is-locked-to-the-context-regime-it-was-trained-in--and-context_dropout-unlocks-it"></a>[8. A model is locked to the context regime it was trained in — and `context_dropout` unlocks it](docs/FINDINGS.md#8-a-model-is-locked-to-the-context-regime-it-was-trained-in--and-context_dropout-unlocks-it)
-
-- <a id="9-one-un-audited-hyperparameter-inflated-four-findings-at-once"></a>[9. One un-audited hyperparameter inflated four findings at once](docs/FINDINGS.md#9-one-un-audited-hyperparameter-inflated-four-findings-at-once)
-
-- <a id="10-removing-native-h3-length-exposes-a-separate-unsolved-problem"></a>[10. Removing native H3 length exposes a separate unsolved problem](docs/FINDINGS.md#10-removing-native-h3-length-exposes-a-separate-unsolved-problem)
-
-- <a id="11-matched-length-free-comparison-iglm-leads-on-plausibility-and-length-and-the-recovery-gap-does-not-resolve"></a>[11. Matched length-free comparison: IgLM leads on plausibility and length, and the recovery gap does not resolve](docs/FINDINGS.md#11-matched-length-free-comparison-iglm-leads-on-plausibility-and-length-and-the-recovery-gap-does-not-resolve)
-
-- <a id="12-the-models-own-confidence-is-nearly-useless-for-selection--an-independent-judges-is-not"></a>[12. The model's own confidence is nearly useless for selection — an independent judge's is not](docs/FINDINGS.md#12-the-models-own-confidence-is-nearly-useless-for-selection--an-independent-judges-is-not)
-
-- <a id="13-re-weighting-the-loss-across-loop-positions-changes-nothing--the-anchors-are-not-wasted-capacity"></a>[13. Re-weighting the loss across loop positions changes nothing — the anchors are not wasted capacity](docs/FINDINGS.md#13-re-weighting-the-loss-across-loop-positions-changes-nothing--the-anchors-are-not-wasted-capacity)
-
-- <a id="14-context-dropout-improves-missing-partner-robustness-across-mlm-ar-and-s2s"></a>[14. Context dropout improves missing-partner robustness across MLM, AR and S2S](docs/FINDINGS.md#14-context-dropout-improves-missing-partner-robustness-across-mlm-ar-and-s2s)
-
-- <a id="15-esm-2-learning-rate-tuning-improves-teacher-forced-recovery-more-clearly-than-generation"></a>[15. ESM-2 learning-rate tuning improves teacher-forced recovery more clearly than generation](docs/FINDINGS.md#15-esm-2-learning-rate-tuning-improves-teacher-forced-recovery-more-clearly-than-generation)
-
-- <a id="16-matched-oas4-length-free-validation-benchmark"></a>[16. Matched OAS4 length-free validation benchmark](docs/FINDINGS.md#16-matched-oas4-length-free-validation-benchmark)
-
-- <a id="17-expanded-validation-evidence-seeds-retrieval-and-capacity"></a>[17. Expanded validation evidence: seeds, retrieval and capacity](docs/FINDINGS.md#17-expanded-validation-evidence-seeds-retrieval-and-capacity)
-
-- <a id="-architectural-feature-details"></a>[🧠 Architectural Feature Details](docs/ARCHITECTURE.md#-architectural-feature-details)
-
-- <a id="1-task-agnostic-masking-the-lego-principle"></a>[1. Task-Agnostic Masking (The "LEGO" Principle)](docs/ARCHITECTURE.md#1-task-agnostic-masking-the-lego-principle)
-
-- <a id="2-pluggable-backbones-the-extensibility-core"></a>[2. Pluggable Backbones (the extensibility core)](docs/ARCHITECTURE.md#2-pluggable-backbones-the-extensibility-core)
-
-- <a id="3-partner-chain-context-injection"></a>[3. Partner Chain Context Injection](docs/ARCHITECTURE.md#3-partner-chain-context-injection)
-
-- <a id="4-antigen-context-injection-sabdab2"></a>[4. Antigen Context Injection (SAbDab2)](docs/ARCHITECTURE.md#4-antigen-context-injection-sabdab2)
-
-- <a id="5-automated-tracking--evaluation"></a>[5. Automated Tracking & Evaluation](docs/ARCHITECTURE.md#5-automated-tracking--evaluation)
-
-- <a id="6-extensibility-principles"></a>[6. Extensibility Principles](docs/ARCHITECTURE.md#6-extensibility-principles)
-
-- <a id="-roadmap"></a>[⏭️ Roadmap](docs/ROADMAP.md#-roadmap)
-- <a id="medium-term-milestone--framework-paper-and-final-evaluation"></a>[Medium-term milestone — framework paper and final evaluation](docs/ROADMAP.md#medium-term-milestone--framework-paper-and-final-evaluation)
-- <a id="experiment-coverage-across-methods"></a>[Experiment coverage across methods](docs/ROADMAP.md#experiment-coverage-across-methods)
-- <a id="active-milestone--code-review-and-paper-draft"></a>[Active milestone — code review and paper draft](docs/ROADMAP.md#active-milestone--code-review-and-paper-draft)
-- <a id="operation-reclamation"></a>Operation Reclamation: personal review notes are kept locally.
-
-</details>
+`novelty_mean = 1 - AAR` measures difference from the native loop.
 
 <a id="development-history-and-manual-review"></a>
 
 ## Development history
 
-The dated development history is retained below. Planning lives in
-[ROADMAP.md](docs/ROADMAP.md), and the detailed AI-assisted changelog in
-[CHANGELOG.md](docs/CHANGELOG.md).
+The dated development history is retained below.
 
 <details>
 <summary>Expand the protected development history</summary>
@@ -285,9 +207,9 @@ The dated development history is retained below. Planning lives in
 <!-- MANUAL PROTECTION ZONE BEGINS -->
 ### Changelog
 <!-- AI ACCESS ZONE BEGINS -->
-- **2026-11-27** -- Completed confirmatory `n = 1,000` held-out OAS4 test benchmark (560k valid draws + 4 add-ons), renamed/optimized `cdrseqgen/visualization/` with example PNGs, wired pretrained MLM into `benchmark/`, added batched/cached IgBert judging, KV-cached AR decoding, `--checkpoint-every 25` flushing, `cdrseqgen/eval/developability.py`, `LICENSE`, `pyproject.toml`, and prepared Tier 1 held-out recipes (981/981 tests pass). Details in [docs/CHANGELOG.md](docs/CHANGELOG.md).
-- **2026-11-18** -- Docstring pass across about 35 modules (redundant Notes bullets removed, `Called:` lists for `artifacts.py` and `registry.py`); one run-config loader instead of two (`read_run_config`; the benchmark adapter keeps its own strict `load_run_config`); unit tests merged from 81 files into 23 topic files with all 964 tests preserved (see [unit_tests/README.md](unit_tests/README.md)). Details in [docs/CHANGELOG.md](docs/CHANGELOG.md).
-- **2026-11-18** -- Ran and audited the selected-IgLM full-stage benchmark (6,000 valid, judge-scored candidates; edit similarity 0.3917 IgLM-S, 0.3889 IgLM) and generation from the three saved IgBert diagnostic checkpoints (0.3941 / 0.3910 / 0.3892); refreshed stale status notes. Details in [docs/CHANGELOG.md](docs/CHANGELOG.md).
+- **2026-11-27** -- Completed confirmatory `n = 1,000` held-out OAS4 test benchmark (560k valid draws + 4 add-ons), renamed/optimized `cdrseqgen/visualization/` with example PNGs, wired pretrained MLM into `benchmark/`, added batched/cached IgBert judging, KV-cached AR decoding, `--checkpoint-every 25` flushing, `cdrseqgen/eval/developability.py`, `LICENSE`, `pyproject.toml`, and prepared Tier 1 held-out recipes (981/981 tests pass).
+- **2026-11-18** -- Docstring pass across about 35 modules (redundant Notes bullets removed, `Called:` lists for `artifacts.py` and `registry.py`); one run-config loader instead of two (`read_run_config`; the benchmark adapter keeps its own strict `load_run_config`); unit tests merged from 81 files into 23 topic files with all 964 tests preserved (see [unit_tests/README.md](unit_tests/README.md)).
+- **2026-11-18** -- Ran and audited the selected-IgLM full-stage benchmark (6,000 valid, judge-scored candidates; edit similarity 0.3917 IgLM-S, 0.3889 IgLM) and generation from the three saved IgBert diagnostic checkpoints (0.3941 / 0.3910 / 0.3892); refreshed stale status notes.
 - **2026-11-06** -- Audited both completed larger-IgLM trials (6,000 valid, judge-scored candidates); prepared the selected-checkpoint benchmark smoke. Recorded poster acceptance.
 <!-- AI ACCESS ZONE ENDS -->
 - **2026-11-05** -- Aligned the MLM/AR/S2S training modules and `train.py` dispatcher; moved training-result export to `visualization/`

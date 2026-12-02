@@ -16,26 +16,51 @@ from cdrseqgen.visualization.sweep_table import RANKERS
 from .core import fingerprint, flag
 
 
-def _configs(loops, models, contexts, directory="mlm/heavy"):
-    return [f"configs/{directory}/{loop}_{model}{context}.json"
-            for model in models for loop in loops for context in contexts]
+def _suite_entries(bases, loops, contexts):
+    """Build hashable (base_config, overrides_tuple, suffix) entries for a built-in suite."""
+    entries = []
+    for base in bases:
+        stem = f"{Path(base).parent.name}_{Path(base).stem}"
+        for loop in loops:
+            for ctx_label, ctx_overrides in contexts:
+                overrides = {"target_region": loop, **ctx_overrides}
+                suffix = f"{stem}_{loop}{ctx_label}"
+                entries.append((base, tuple(sorted(overrides.items())), suffix))
+    return entries
+
+
+_PARTNER_HEAVY = (("", {"include_partner_chain": False}), ("_lc", {"include_partner_chain": True}))
+_PARTNER_LIGHT = (("", {"include_partner_chain": False}), ("_hc", {"include_partner_chain": True}))
+_ANTIGEN_ARMS = (
+    ("_ag_lconly", {"include_antigen": False}),
+    ("_ag", {"include_antigen": True}),
+)
+_ANTIGEN_ESM2_ARMS = (
+    ("_esm2_ag_lconly", {"model_type": "facebook/esm2_t12_35M_UR50D", "include_antigen": False}),
+    ("_esm2_ag", {"model_type": "facebook/esm2_t12_35M_UR50D", "include_antigen": True}),
+)
 
 
 SUITES = {
-    "mlm_heavy": _configs(("h1", "h2", "h3"), ("scratch", "esm2"), ("", "_lc")),
-    "mlm_light": _configs(("l1", "l2", "l3"), ("scratch", "esm2"), ("", "_hc"), "mlm/light"),
-    "mlm_antigen": [f"configs/mlm/antigen/h{i}_{model}{ctx}.json" for model in ("scratch", "esm2")
-                    for ctx in ("_ag_lconly", "_ag") for i in (1, 2, 3)],
-    "mlm_igbert": _configs(("h1", "h2", "h3"), ("igbert",), ("", "_lc")),
-    "mlm_protbert": _configs(("h1", "h2", "h3"), ("protbert",), ("", "_lc")),
-    "ar_heavy": _configs(("h1", "h2", "h3"), ("ar_scratch",), ("", "_lc"), "ar"),
-    "s2s_heavy": _configs(("h3",), ("s2s_scratch",), ("", "_lc"), "s2s"),
-    "s2s_esm2": _configs(("h3",), ("s2s_esm2",), ("", "_lc"), "s2s"),
-    "s2s_igbert": _configs(("h3",), ("s2s_igbert",), ("", "_lc"), "s2s"),
-    "s2s_protbert": _configs(("h3",), ("s2s_protbert",), ("", "_lc"), "s2s"),
-    "compare": [f"configs/{directory}/h3_{model}{ctx}.json" for ctx in ("", "_lc")
-                for directory, model in (("mlm/heavy", "scratch"), ("ar", "ar_scratch"),
-                                         ("s2s", "s2s_scratch"))],
+    "mlm_heavy": _suite_entries(("configs/mlm/scratch.json", "configs/mlm/esm2.json"), ("h1", "h2", "h3"), _PARTNER_HEAVY),
+    "mlm_light": _suite_entries(("configs/mlm/scratch.json", "configs/mlm/esm2.json"), ("l1", "l2", "l3"), _PARTNER_LIGHT),
+    "mlm_antigen": (
+        _suite_entries(("configs/mlm/sabdab_antigen.json",), ("h1", "h2", "h3"), _ANTIGEN_ARMS)
+        + _suite_entries(("configs/mlm/sabdab_antigen.json",), ("h1", "h2", "h3"), _ANTIGEN_ESM2_ARMS)
+    ),
+    "mlm_igbert": _suite_entries(("configs/mlm/igbert.json",), ("h1", "h2", "h3"), _PARTNER_HEAVY),
+    "mlm_protbert": _suite_entries(("configs/mlm/protbert.json",), ("h1", "h2", "h3"), _PARTNER_HEAVY),
+    "ar_heavy": _suite_entries(("configs/ar/scratch.json",), ("h1", "h2", "h3"), _PARTNER_HEAVY),
+    "s2s_heavy": _suite_entries(("configs/s2s/scratch.json",), ("h3",), _PARTNER_HEAVY),
+    "s2s_esm2": _suite_entries(("configs/s2s/esm2.json",), ("h3",), _PARTNER_HEAVY),
+    "s2s_igbert": _suite_entries(("configs/s2s/igbert.json",), ("h3",), _PARTNER_HEAVY),
+    "s2s_protbert": _suite_entries(("configs/s2s/protbert.json",), ("h3",), _PARTNER_HEAVY),
+    "compare": [
+        entry
+        for ctx in _PARTNER_HEAVY
+        for base in ("configs/mlm/scratch.json", "configs/ar/scratch.json", "configs/s2s/scratch.json")
+        for entry in _suite_entries((base,), ("h3",), (ctx,))
+    ],
 }
 SUITES["s2s_plm"] = SUITES["s2s_esm2"] + SUITES["s2s_igbert"] + SUITES["s2s_protbert"]
 SUITES["mlm_plm"] = SUITES["mlm_igbert"] + SUITES["mlm_protbert"]
@@ -89,18 +114,20 @@ def load_config(path, env, overrides=None):
 
 
 def suite_trials(names, env):
-    paths = []
+    entries = []
     for name in names:
         if name not in SUITES:
             hint = f" (renamed to {RENAMED[name]})" if name in RENAMED else ""
             raise ValueError(f"Unknown suite {name!r}{hint}. Choose: {', '.join(SUITES)}")
-        paths.extend(SUITES[name])
+        entries.extend(SUITES[name])
+    compare_set = set(SUITES["compare"]) if "compare" in names else set()
     trials = []
-    for path in dict.fromkeys(paths):
-        config = load_config(path, env)
+    for entry in dict.fromkeys(entries):
+        path, raw_overrides, suffix = entry
+        config = load_config(path, env, dict(raw_overrides))
         if env.get("SEED"):
             config.update(seed=int(env["SEED"]), data_seed=int(env["SEED"]))
-        if "compare" in names and path in SUITES["compare"]:
+        if entry in compare_set:
             # Apply the generation protocol to every arm; do not rely on coinciding defaults.
             config.update(max_len=384, gen_top_p=0.9, gen_top_k=0, gen_temperature=1.0,
                           gen_num_examples=150, gen_num_samples=20, gen_seed=42,
@@ -108,7 +135,7 @@ def suite_trials(names, env):
                           run_generative_eval=True)
             if config["method"] == "mlm":
                 config["gen_length_mode"] = "inferred"
-        trials.append(dict(source=path, config=config, grid={}, suffix=""))
+        trials.append(dict(source=path, config=config, grid={}, suffix=suffix))
     return trials
 
 

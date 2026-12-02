@@ -22,12 +22,12 @@ same IgBert heavy-chain judge, and the same shared scorer. The finished batches 
 
 ## Run it
 
-All commands run from `/mnt/hdd/pang/CDRSeqGen`. Use GPU 0 (GPU 1 is shared). `IGC` is the environment built on the
+All commands run from the repository root. `IGC` is the isolated IgCraft environment built on the
 data disk (root is nearly full); `CDR` is the main environment.
 
 ```bash
-cd /mnt/hdd/pang/CDRSeqGen
-export IGC=/mnt/hdd/pang/envs/igcraft/bin/python CDR=/home/pang/miniconda3/envs/cdrprj/bin/python
+cd /path/to/CDRSeqGen
+export IGC=/path/to/envs/igcraft/bin/python CDR="$HOME/miniconda3/envs/cdrprj/bin/python"
 RECIPE=benchmark/recipes/oas4_h3_igcraft.json
 ```
 

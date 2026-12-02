@@ -24,7 +24,7 @@ class ExperimentRunnerTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.workspace = Path(temp.name)
-        shutil.copytree(ROOT / 'configs', self.workspace / 'configs', symlinks=True)  # configs/experiments stays a link
+        shutil.copytree(ROOT / 'configs', self.workspace / 'configs')
         shutil.copytree(ROOT / 'experiments', self.workspace / 'experiments', ignore=shutil.ignore_patterns('__pycache__'))
         shutil.copytree(ROOT / 'scripts', self.workspace / 'scripts')
         self.corpus = self.workspace / 'alternate corpus.json'
@@ -33,8 +33,7 @@ class ExperimentRunnerTests(unittest.TestCase):
         self.corpus.write_text(json.dumps(
             [{'split': s, 'heavy': {'full_aa': 'H'}, 'light': {'full_aa': 'L'}}
              for s in ('train', 'validation', 'test')]))
-        # rglob does not follow the configs/experiments link, so the specs' base configs are rewritten where they live.
-        for p in [*(self.workspace / 'configs').rglob('*.json'), *(self.workspace / 'experiments/specs').rglob('*.json')]:
+        for p in (self.workspace / 'configs').rglob('*.json'):
             config = json.loads(p.read_text())
             if 'target_region' not in config:
                 continue
@@ -142,12 +141,12 @@ os.execv(sys.executable, [sys.executable, *args])
         self.assertNotIn('sweep:lr', only_templates.stdout)
         named = self.invoke('plan', 'no_partner_baseline', '--gpus', '2,5', '--json')
         self.assertEqual(named.returncode, 0, named.stderr)
-        legacy = self.plan('2,5', 'spec', 'configs/experiments/templates/no_partner_baseline.json')
+        legacy = self.plan('2,5', 'spec', 'configs/templates/no_partner_baseline.json')
         self.assertEqual(json.loads(named.stdout), legacy)
-        sweep = self.invoke('plan', 'sweep:lr', '--config', 'configs/s2s/h3_s2s_scratch.json',
+        sweep = self.invoke('plan', 'sweep:lr', '--config', 'configs/s2s/scratch.json',
                             '--grid', 'lr=1e-4', '--grid', 'seed=42,43', '--json')
         self.assertEqual(sweep.returncode, 0, sweep.stderr)
-        legacy_sweep = self.plan('0', 'sweep', 'lr', 'configs/s2s/h3_s2s_scratch.json',
+        legacy_sweep = self.plan('0', 'sweep', 'lr', 'configs/s2s/scratch.json',
                                  LRS='1e-4', SEEDS='42 43')
         self.assertEqual(json.loads(sweep.stdout), legacy_sweep)
         relocated = self.invoke('plan', 'no_partner_baseline', '--data', str(self.corpus), '--json')
@@ -164,7 +163,7 @@ os.execv(sys.executable, [sys.executable, *args])
         # 1. Swap base config, override shared hyperparameters, and replace seeds on dropout_ablation.
         res = self.invoke(
             'plan', 'dropout_ablation',
-            '--config', 'configs/s2s/h3_s2s_esm2_lc.json',
+            '--config', 'configs/s2s/esm2.json',
             '--set', 'learning_rate=3e-5',
             '--set', 'warmup_ratio=0.06',
             '--set', 'weight_decay=0.01',
@@ -188,7 +187,7 @@ os.execv(sys.executable, [sys.executable, *args])
             self.assertEqual(c['seed'], c['data_seed'])
 
         # 2. Capacity scan swapped to S2S scratch auto-splits even num_layers into encoder + decoder.
-        cap = self.invoke('plan', 'capacity_scan', '--config', 'configs/s2s/h3_s2s_scratch.json',
+        cap = self.invoke('plan', 'capacity_scan', '--config', 'configs/s2s/scratch.json',
                           '--seeds', '42', '--json')
         self.assertEqual(cap.returncode, 0, cap.stderr)
         cap_plan = json.loads(cap.stdout)
@@ -205,7 +204,7 @@ os.execv(sys.executable, [sys.executable, *args])
 
         # 4. Reject invalid combinations cleanly.
         for bad_args in (
-            ('plan', 'three_method_compare', '--config', 'configs/ar/h3_ar_scratch.json'),
+            ('plan', 'three_method_compare', '--config', 'configs/ar/scratch.json'),
             ('plan', 'multiseed', '--set', 'bad_override_without_equals'),
             ('plan', 'multiseed', '--seeds', '42,42'),
             ('plan', 'multiseed', '--grid', 'seed=42,43'),
@@ -227,7 +226,7 @@ os.execv(sys.executable, [sys.executable, *args])
                      ('plan', 'sweep:lr', '--grid', 'seed=42', '--grid', 'seed=43')):
             with self.subTest(args=args):
                 self.assertNotEqual(self.invoke(*args).returncode, 0)
-        original = self.workspace / 'configs/experiments/templates/no_partner_baseline.json'
+        original = self.workspace / 'configs/templates/no_partner_baseline.json'
         shutil.copyfile(original, original.with_name('duplicate.json'))
         result = self.invoke('list')
         self.assertNotEqual(result.returncode, 0)
@@ -248,7 +247,7 @@ os.execv(sys.executable, [sys.executable, *args])
         retry_as_new = self.invoke('run', 'no_partner_baseline', '--output', str(output))
         self.assertNotEqual(retry_as_new.returncode, 0)
         self.assertIn('use run.sh resume', retry_as_new.stderr)
-        spec_path = self.workspace / 'configs/experiments/templates/no_partner_baseline.json'
+        spec_path = self.workspace / 'configs/templates/no_partner_baseline.json'
         spec = json.loads(spec_path.read_text())
         spec['trials'][0]['overrides']['seed'] = 99
         spec_path.write_text(json.dumps(spec))
@@ -342,10 +341,9 @@ os.execv(sys.executable, [sys.executable, *args])
             self.assertEqual(trial['config']['data_seed'], 43)
             self.assertEqual(trial['config'].get('gen_seed', 42), 42)
 
-    def test_sweep_alias_produces_identical_plan_and_dry_run_writes_no_outputs(self):
-        first = self.plan('2,5', 'sweep', 'lr', 'configs/s2s/h3_s2s_scratch.json')
-        result = self.invoke('2,5', 'lr', 'configs/s2s/h3_s2s_scratch.json',
-                             script='sweep.sh', DRY_RUN='1')
+    def test_sweep_dry_run_produces_identical_plan_and_writes_no_outputs(self):
+        first = self.plan('2,5', 'sweep', 'lr', 'configs/s2s/scratch.json')
+        result = self.invoke('2,5', 'sweep', 'lr', 'configs/s2s/scratch.json', DRY_RUN='1')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(first, json.loads(result.stdout[result.stdout.index('{'):]))
         self.assertFalse((self.workspace / 'results').exists())
@@ -353,7 +351,7 @@ os.execv(sys.executable, [sys.executable, *args])
 
     def test_each_architecture_dimension_can_vary_without_the_other(self):
         for method in ('ar', 's2s'):
-            base = f'configs/{method}/h3_{method}_scratch.json'
+            base = f'configs/{method}/scratch.json'
             plan = self.plan('0', 'sweep', 'lr', base, NUM_LAYERS='2 6', LRS='1e-4', SEEDS='42')
             self.assertEqual([t['config']['num_layers'] for t in plan['trials']], [2, 6])
             self.assertEqual({t['config']['hidden_size'] for t in plan['trials']}, {128})
@@ -372,29 +370,28 @@ os.execv(sys.executable, [sys.executable, *args])
         unpaired = self.workspace / 'unpaired.json'
         unpaired.write_text(json.dumps([{'split': s, 'heavy': {'full_aa': 'H'}, 'light': None}
                                         for s in ('train', 'validation', 'test')]))
-        for name in ('configs/mlm/heavy/h3_scratch_lc.json', 'configs/mlm/heavy/h3_scratch.json'):
-            path = self.workspace / name
-            config = json.loads(path.read_text())
-            config['data_path'] = str(unpaired)
-            path.write_text(json.dumps(config))
+        path = self.workspace / 'configs/mlm/scratch.json'
+        config = json.loads(path.read_text())
+        config['data_path'] = str(unpaired)
+        path.write_text(json.dumps(config))
 
-        result = self.invoke('0', 'sweep', 'lr', 'configs/mlm/heavy/h3_scratch_lc.json')
+        result = self.invoke('plan', 'dropout_ablation', '--data', str(unpaired))
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('partner-chain', result.stderr)
         self.assertIn('light', result.stderr)
         self.assertFalse(self.records(), "nothing may train before the gate rejects the plan")
 
         # The same corpus is fine for a run that never asks for the partner chain.
-        plan = self.plan('0', 'sweep', 'lr', 'configs/mlm/heavy/h3_scratch.json')
+        plan = self.plan('0', 'sweep', 'lr', 'configs/mlm/scratch.json')
         self.assertEqual({t['config']['data_path'] for t in plan['trials']}, {str(unpaired)})
 
     def test_both_modes_honor_config_corpus_and_reject_missing_antigen_before_training(self):
-        for args in (('0', 'mlm_antigen'), ('0', 'sweep', 'lr', 'configs/mlm/antigen/h3_scratch_ag.json')):
+        for args in (('0', 'mlm_antigen'), ('0', 'sweep', 'lr', 'configs/mlm/sabdab_antigen.json')):
             result = self.invoke(*args)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn('antigen', result.stderr)
             self.assertFalse(self.records())
-        base = self.workspace / 'configs/mlm/antigen/h3_scratch_ag.json'
+        base = self.workspace / 'configs/mlm/sabdab_antigen.json'
         config = json.loads(base.read_text())
         antigen = self.workspace / 'antigen.json'
         antigen.write_text(json.dumps(
@@ -416,7 +413,7 @@ os.execv(sys.executable, [sys.executable, *args])
         result = self.invoke('0', 'sweep', 'lr')
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('validation', result.stderr)
-        result = self.invoke('0', 'sweep', 'loss', 'configs/ar/h3_ar_scratch.json')
+        result = self.invoke('0', 'sweep', 'loss', 'configs/ar/scratch.json')
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('Loss sweeps require MLM', result.stderr)
         self.assertFalse(self.records())
@@ -429,7 +426,7 @@ os.execv(sys.executable, [sys.executable, *args])
 
     def test_resume_skips_only_matching_completed_trials_and_retries_missing_artifacts(self):
         output = str(self.workspace / 'resume')
-        args = ('0,1', 'sweep', 'lr', 'configs/s2s/h3_s2s_scratch.json')
+        args = ('0,1', 'sweep', 'lr', 'configs/s2s/scratch.json')
         overrides = dict(EXPERIMENT_DIR=output, LRS='1e-4', SEEDS='42 43')
         first = self.invoke(*args, **overrides)
         self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
@@ -450,12 +447,12 @@ os.execv(sys.executable, [sys.executable, *args])
 
     def test_changed_method_scheduler_protocol_or_dataset_cannot_resume(self):
         output = str(self.workspace / 'resume')
-        args = ('0', 'sweep', 'lr', 'configs/ar/h3_ar_scratch.json')
+        args = ('0', 'sweep', 'lr', 'configs/ar/scratch.json')
         options = dict(EXPERIMENT_DIR=output, LRS='1e-4', SEEDS='42')
         result = self.invoke(*args, **options)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         for changed_args, extra in (
-            (('0', 'sweep', 'lr', 'configs/s2s/h3_s2s_scratch.json'), {}),
+            (('0', 'sweep', 'lr', 'configs/s2s/scratch.json'), {}),
             (args, {'SCHEDULER': 'cosine'}),
             (args, {'GEN_EVAL': 'true'}),
             (args, {'SELECT_METRIC': 'accuracy'}),

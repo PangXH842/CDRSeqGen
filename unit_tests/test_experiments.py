@@ -125,8 +125,8 @@ class TemplateRecipeTests(unittest.TestCase):
         from cdrseqgen.methods.mlm.length import resolve_generation_length_policy
         from cdrseqgen.methods.mlm.losses import loss_config_from_args
 
-        controls, _ = spec_trials('configs/experiments/templates/no_partner_baseline.json', {})
-        screen, _ = spec_trials('configs/experiments/templates/dropout_ablation.json', {})
+        controls, _ = spec_trials('configs/templates/no_partner_baseline.json', {})
+        screen, _ = spec_trials('configs/templates/dropout_ablation.json', {})
         self.assertEqual(len(controls), 2)
         self.assertEqual(len(screen), 4)
         trials = controls + screen
@@ -176,7 +176,7 @@ class TemplateRecipeTests(unittest.TestCase):
         from cdrseqgen.methods.common.arguments import parse_config_dict, validate_common_args
         from cdrseqgen.methods.registry import resolve as resolve_method
 
-        controls, _ = spec_trials('configs/experiments/templates/three_method_compare.json', {}, seeds=[42, 43])
+        controls, _ = spec_trials('configs/templates/three_method_compare.json', {}, seeds=[42, 43])
         self.assertEqual(len(controls), 6)
         self.assertEqual({t['config']['method'] for t in controls}, {'mlm', 'ar', 's2s'})
         for trial in controls:
@@ -200,9 +200,9 @@ class TemplateRecipeTests(unittest.TestCase):
         from cdrseqgen.methods.s2s.arguments import ModelArguments, DataArguments, GenerationArguments, validate_args
 
         trials, _ = spec_trials(
-            'configs/experiments/templates/dropout_ablation.json',
+            'configs/templates/dropout_ablation.json',
             {},
-            base_config='configs/s2s/h3_s2s_esm2_lc.json',
+            base_config='configs/s2s/esm2.json',
             extra_overrides={'learning_rate': 3e-5, 'warmup_ratio': 0.06, 'weight_decay': 0.01},
             seeds=[44, 45],
         )
@@ -304,9 +304,9 @@ class IgLMTemplateTests(unittest.TestCase):
     def test_lr_screen_over_iglm_base_preserves_shared_ar_protocol(self):
         with contextlib.chdir(IGLM_EXPERIMENTS_ROOT):
             trials, _ = spec_trials(
-                "configs/experiments/templates/lr_screen.json",
+                "configs/templates/lr_screen.json",
                 {},
-                base_config="configs/experiments/bases/h3_ar_iglm.json",
+                base_config="configs/ar/iglm.json",
                 extra_overrides={"model_type": "iglm:IgLM-S"},
             )
         self.assertEqual([t["config"]["learning_rate"] for t in trials], [1e-5, 3e-5, 1e-4, 3e-4])

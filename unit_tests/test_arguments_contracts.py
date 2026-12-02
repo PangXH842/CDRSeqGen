@@ -12,6 +12,7 @@
 """
 import contextlib
 import dataclasses
+import importlib.util
 import io
 import json
 import re
@@ -58,8 +59,7 @@ def _shipped_training_configs():
     """(label, config) for each plain config under configs/ and each trial of each experiment spec."""
     cases = []
     with contextlib.chdir(ROOT):  # a spec names its base configs relative to the repository root
-        # rglob does not follow the configs/experiments link, so the specs are listed where they live.
-        for path in sorted([*(ROOT / "configs").rglob("*.json"), *(ROOT / "experiments/specs").rglob("*.json")]):
+        for path in sorted((ROOT / "configs").rglob("*.json")):
             label = str(path.relative_to(ROOT))
             data = json.loads(path.read_text())
             if "trials" in data:
@@ -314,6 +314,10 @@ class ShippedConfigTests(unittest.TestCase):
         for label, config in cases:
             with self.subTest(config=label):
                 source = str(config.get("model_type", ""))
+                if source.lower() in ("iglm", "iglm-s"):
+                    spec = importlib.util.find_spec("iglm")
+                    if spec is None or not spec.submodule_search_locations:
+                        self.skipTest(f"needs the optional iglm package for model_type={source!r}")
                 if source.startswith("iglm:") and not (ROOT / source[5:]).expanduser().is_dir():
                     self.skipTest(f"needs the local IgLM checkpoint {source[5:]}")  # a path, not a hub id
                 with _setup_args(config) as (setup_args, initialise):

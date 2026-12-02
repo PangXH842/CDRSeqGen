@@ -235,6 +235,36 @@ def audit_queries_against_buckets(
     return dict(thresholds=sorted_thresholds, summaries=summaries, per_query=per_query)
 
 
+def compute_sensitivity(comparison_data: dict, flagged_queries: list[dict], thresholds: list[float]) -> list[dict]:
+    """Recompute per-arm mean edit similarity after dropping gapped-overlap frameworks at each threshold."""
+    thr_keys = [f"{t:.2f}" for t in sorted(thresholds, reverse=True)]
+    flagged_by_thr = {
+        key: {r["example_id"] for r in flagged_queries if r["hits_any"][key] > 0}
+        for key in thr_keys
+    }
+    rows = []
+    for run in comparison_data.get("runs", []):
+        recs = run.get("records", [])
+        if not recs or "edit_similarity_mean" not in recs[0].get("metrics", {}):
+            continue
+        all_vals = [x["metrics"]["edit_similarity_mean"] for x in recs]
+        row = dict(
+            label=run["label"],
+            all_n=len(all_vals),
+            all_edit_mean=round(float(np.mean(all_vals)), 6),
+            clean_by_threshold={},
+        )
+        for key in thr_keys:
+            drop_ids = flagged_by_thr[key]
+            clean_vals = [x["metrics"]["edit_similarity_mean"] for x in recs if x["example_id"] not in drop_ids]
+            row["clean_by_threshold"][key] = dict(
+                n=len(clean_vals),
+                edit_mean=round(float(np.mean(clean_vals)), 6) if clean_vals else None,
+            )
+        rows.append(row)
+    return rows
+
+
 def render_markdown(report: dict) -> str:
     lines = [
         "# Gapped (Length-Agnostic Levenshtein) H3 Split-Overlap Audit",
@@ -256,6 +286,18 @@ def render_markdown(report: dict) -> str:
                 f"{s['diff_length_overlap_count']} | "
                 f"{s['indel_only_overlap_count']} |"
             )
+    if report.get("sensitivity"):
+        thr_keys = [f"{t:.2f}" for t in report["thresholds"]]
+        hdr = "| Arm | All (n) | " + " | ".join(f"Clean >={k}" for k in thr_keys) + " |"
+        sep = "|---|---:|" + "|".join("---:" for _ in thr_keys) + "|"
+        lines.extend(["", f"## Edit-Similarity Sensitivity (`{report['sensitivity_split']}`)", "", hdr, sep])
+        for row in report["sensitivity"]:
+            cols = [
+                f"{row['clean_by_threshold'][k]['edit_mean']:.4f} (n={row['clean_by_threshold'][k]['n']})"
+                if row["clean_by_threshold"][k]["edit_mean"] is not None else "—"
+                for k in thr_keys
+            ]
+            lines.append(f"| `{row['label']}` | {row['all_edit_mean']:.4f} (n={row['all_n']}) | " + " | ".join(cols) + " |")
     lines.append("")
     return "\n".join(lines)
 
@@ -288,6 +330,8 @@ def main(argv=None) -> int:
         help="Comma-separated normalized Levenshtein similarity thresholds (default: 0.85,0.80)",
     )
     parser.add_argument("--limit", type=int, default=None, help="Audit only the first N queries (smoke test)")
+    parser.add_argument("--comparison-json", type=Path, default=None,
+                        help="Optional benchmark scores/comparison.json to compute clean-subset edit-similarity sensitivity")
     parser.add_argument("--output-json", type=Path, help="Write full JSON report here")
     parser.add_argument("--output-md", type=Path, help="Write summary Markdown table here")
     args = parser.parse_args(argv)
@@ -341,6 +385,16 @@ def main(argv=None) -> int:
             ],
         )
 
+    sensitivity_split = "+".join(ref_splits) if len(ref_splits) > 1 else ref_splits[0]
+    sensitivity = None
+    if args.comparison_json:
+        comp_data = json.loads(args.comparison_json.read_text())
+        sensitivity = compute_sensitivity(
+            comp_data,
+            comparisons[sensitivity_split]["flagged_queries"],
+            thresholds,
+        )
+
     report = dict(
         created_utc=datetime.now(timezone.utc).isoformat(),
         manifest=str(args.manifest),
@@ -351,6 +405,8 @@ def main(argv=None) -> int:
         thresholds=sorted(thresholds, reverse=True),
         runtime_seconds=round(time.perf_counter() - t0, 3),
         comparisons=comparisons,
+        sensitivity_split=sensitivity_split if sensitivity is not None else None,
+        sensitivity=sensitivity,
     )
 
     md = render_markdown(report)
