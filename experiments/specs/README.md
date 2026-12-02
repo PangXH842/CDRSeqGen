@@ -4,7 +4,7 @@ Use `scripts/run.sh` (or `python -m experiments`) for discovery, planning, execu
 Paths inside configs and relative command arguments resolve from the repository root.
 
 ```bash
-./scripts/run.sh list                  # templates, archived studies, suites, sweeps
+./scripts/run.sh list                  # templates, suites, sweeps
 ./scripts/run.sh list --templates      # reusable templates only
 ./scripts/run.sh plan multiseed --gpus 0
 ./scripts/run.sh run multiseed --config configs/ar/h3_ar_scratch.json --seeds 42,43,44 --gpus 0
@@ -18,7 +18,8 @@ Paths inside configs and relative command arguments resolve from the repository 
 |---|---|
 | [`templates/`](templates/) | Canonical, parameterized experiment archetypes — pass `--config`, `--set KEY=VALUE`, `--seeds`, and `--data` to rerun any pattern on a new model, loop, LR, or corpus without copy-pasting JSON files. |
 | [`bases/`](bases/) | Shared base training configs referenced via `configs/experiments/bases/...`. |
-| [`studies/`](studies/) | Frozen historical dated study specs (`2026*.json`), protocol notes (`2026*.md`), and `weekend_20261009/` queues preserved for provenance. |
+
+Historical dated campaign specs and protocol notes are archived locally outside Git under `local/studies/` (still runnable directly by explicit path via `./scripts/run.sh plan local/studies/<file>.json`).
 
 ## Reusable templates (`templates/`)
 
@@ -64,24 +65,26 @@ Merge order is **base config → spec overrides → CLI `--set` overrides → tr
     --seeds 42,43,44 --data data/processed/processed_oas_multi.json --gpus 0
 ```
 
-## Archived dated studies (`studies/`)
+## Reproducing paper studies from `templates/`
 
-Completion status belongs in [RESULTS.md](../../docs/RESULTS.md) and each batch's `runs.tsv`. All historical studies remain runnable/inspectable by name or explicit path under [`studies/`](studies/):
+All completed paper studies can be reproduced cleanly from `templates/` without maintaining per-date JSON copies (historical dated specs remain in gitignored `local/studies/` for provenance):
 
-| Name | Runs | Purpose | Recipe / notes |
-|---|---:|---|---|
-| `mlm_no_partner_controls` | 2 | Scratch MLM no-partner controls, seeds 42/43 | [spec](studies/20261007_mlm_no_partner_controls.json), [protocol](studies/20261007_mlm_context.md) |
-| `mlm_esm2_no_partner_controls` | 2 | MLM ESM-2 35M length-free no-partner controls, seeds 42/43 | [spec](studies/20261021_mlm_esm2_no_partner_controls.json), [protocol](studies/20261021_mlm_esm2_no_partner_controls.md) |
-| `iglm_zeroshot` | 2 | IgLM-S and IgLM zero-shot (`do_train: false`) | [spec](studies/20261102_iglm_zeroshot.json), [protocol](studies/20261102_iglm_adaptation.md) |
-| `iglm_s_finetune` | 4 | IgLM-S fine-tuned on OAS4 H3, lr 1e-5/3e-5/1e-4/3e-4, seed 42 | [spec](studies/20261102_iglm_s_finetune.json), [protocol](studies/20261102_iglm_adaptation.md) |
-| `iglm_controls` | 4 | Random-init IgLM-S (3 LRs) + size-matched scratch AR | [spec](studies/20261102_iglm_controls.json), [protocol](studies/20261102_iglm_adaptation.md) |
-| `iglm_l_finetune` | 2 | IgLM (12.9M) fine-tuned, lr 1e-5/3e-5 | [spec](studies/20261102_iglm_l_finetune.json), [audit](../../results/reviews/20261106-iglm-large.md) |
-| `iglm_s_multiseed` | 8 | IgLM-S + random-init 3-seed confirmation (`s42–s44`) | [spec](studies/20261126_iglm_s_multiseed.json) |
-| `mlm_dropout_screen` | 4 | Scratch MLM dropout 0/0.5, seeds 42/43, both contexts | [spec](studies/20261007_mlm_dropout_screen.json), [protocol](studies/20261007_mlm_context.md) |
-| `esm2_dropout_confirmation` | 4 | S2S ESM-2 dropout 0/0.5, seeds 44/45 | [spec](studies/20261006_esm2_dropout_confirmation.json), [protocol](studies/20261006_h3_followup.md) |
-| `no_partner_controls` | 6 | AR / scratch S2S / ESM-2 S2S no-partner controls, seeds 42/43 | [spec](studies/20261006_no_partner_controls.json), [review](../../results/reviews/20261007-no-partner-controls.md) |
-| `context_dropout` | 12 | September AR/S2S screen, both contexts | [spec](studies/20260915_context_dropout.json), [protocol](studies/20260915_context_dropout.md) |
-| `igbert_diagnostic` | 3 | S2S IgBert trainable/frozen/lower-LR diagnostic | [spec](studies/20260914_igbert_diagnostic.json), [details](studies/20260915_context_dropout.md) |
+| Study | Template reproduction command |
+|---|---|
+| MLM no-partner controls (`s42–s43`) | `./scripts/run.sh run no_partner_baseline --seeds 42,43 --gpus 0` |
+| MLM ESM-2 35M controls (`s42–s43`) | `./scripts/run.sh run no_partner_baseline --config configs/mlm/heavy/h3_esm2_35m.json --set learning_rate=3e-5 --seeds 42,43 --gpus 0` |
+| 7-seed scratch MLM / AR / S2S | `./scripts/run.sh run multiseed --config configs/<m>/h3_<m>_scratch.json --seeds 42,43,44,45,46,47,48 --gpus 0` |
+| Capacity scan (`M/L/XL`, `s42–s43`) | `./scripts/run.sh run capacity_scan --config configs/<m>/h3_<m>_scratch.json --seeds 42,43 --gpus 0` |
+| Context-dropout screen (`d=0` vs `0.5`) | `./scripts/run.sh run dropout_ablation --config configs/s2s/h3_s2s_esm2_lc.json --set learning_rate=3e-5 --seeds 42,43,44,45 --gpus 0` |
+| IgLM-S LR screen / 3-seed adaptation | `./scripts/run.sh run lr_screen --config configs/experiments/bases/h3_ar_iglm.json --set model_type=iglm:IgLM-S --seeds 42,43,44 --gpus 0` |
+| Same-seed determinism repeats (`s42`) | `./scripts/run.sh run repeat_determinism --config configs/<m>/h3_<m>_scratch.json --seeds 42 --output results/runs/rep1 --gpus 0` |
+
+## IgLM utilities (`experiments/tools/iglm.py`)
+
+```bash
+python experiments/tools/iglm.py make-randinit --output results/controls/iglm_s_random_init --seed 0
+python experiments/tools/iglm.py replay --batch results/benchmark/oas4_h3_length_free_20261007 --device cuda
+```
 
 ## Sweeps, suites, and benchmark forwarding
 

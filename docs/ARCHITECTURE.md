@@ -194,8 +194,8 @@ CDRSeqGen/
 │   ├── execute.py              # Lock, GPU shards, journal, resume, then the report
 │   ├── report.py               # Tables and plots after a batch
 │   ├── recipes.py              # Named recipes, plan display, refusal of hidden legacy overrides
-│   ├── specs/                  # Recipes (JSON + notes); configs/experiments links here
-│   └── tools/                  # make_iglm_randinit.py, iglm_replay.py, queue_specs.py, organize_results.py
+│   ├── specs/                  # Parameterized templates (`templates/`) + base configs (`bases/`); configs/experiments links here
+│   └── tools/                  # iglm.py (replay, make-randinit), organize_results.py
 ├── data/                       # THE DATA — gitignored, ~6.7GB (raw + processed OAS/SAbDab2).
 │                               #   Deliberately outside the package; configs' data_path points here.
 ├── results/                    # Ignored in git. Three tiers, by cost to regenerate:

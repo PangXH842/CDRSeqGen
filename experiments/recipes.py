@@ -26,13 +26,12 @@ LEGACY_OVERRIDES = {
 
 SPEC_SOURCES = (
     ('template', Path('experiments/specs/templates')),
-    ('study', Path('experiments/specs/studies')),
     ('recipe', Path('experiments/specs')),
 )
 
 
 def recipe_entries():
-    """Return [(kind, name, path)] across templates/, studies/, and top-level specs; reject collisions."""
+    """Return [(kind, name, path)] across templates/ and top-level specs; reject collisions."""
     entries, seen = [], set()
     for kind, directory in SPEC_SOURCES:
         if not directory.is_dir():

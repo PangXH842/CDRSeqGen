@@ -241,7 +241,7 @@ def spec_trials(path, env, *, base_config=None, extra_overrides=None, seeds=None
         config = load_config(base, env, applied)
         # Keep capacity/depth templates portable across MLM/AR and S2S scratch without copy-pasting:
         # when an S2S scratch trial overrides total num_layers without explicit encoder/decoder depths,
-        # split evenly (matching queue_specs.py and the S/M/L/XL capacity ladder).
+        # split evenly (matching the S/M/L/XL capacity ladder).
         explicit_depth_overrides = {**cli_overrides, **overrides}
         if (config["method"] == "s2s" and config.get("model_type") == "scratch"
                 and "num_layers" in explicit_depth_overrides

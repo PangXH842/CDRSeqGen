@@ -1,32 +1,25 @@
-"""Tests merged from: test_experiment_specs.py, test_queue_tools.py, test_weekend_queue.py, test_iglm_experiments.py.
+"""Tests for experiment specs, reusable templates, benchmark arms recipes, and IgLM tooling."""
 
-Each section below was a test file of its own; the original module docstring is kept as a comment
-at the head of its section. Names that more than one file used for different helpers were renamed
-with the file name as a prefix.
-"""
-
+import contextlib
+import csv
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from experiments.plan import build_plan
-from experiments.spec import spec_trials, SUITES
-import copy
-import csv
-import sys
-from benchmark.run import ROOT, batch_arms, build_arms_recipe as build
-import os
-import subprocess
-import contextlib
+
 import torch
 from transformers import GPT2Config, GPT2LMHeadModel
+
 from benchmark._common import stable_example_seed
+from benchmark.run import ROOT, batch_arms, build_arms_recipe as build
 from cdrseqgen.datasets.dataset_ar import span_layout_metadata
-from experiments.spec import spec_trials
 from cdrseqgen.methods.ar.backbones import resolve
 from cdrseqgen.methods.ar.models import iglm
 from cdrseqgen.methods.ar.sampling import sample_loops
+from experiments.plan import build_plan
+from experiments.spec import SUITES, spec_trials
 
 
 # ====================================================================================================
@@ -124,16 +117,16 @@ class ExperimentSpecTests(unittest.TestCase):
         self.assertNotEqual(seen[0], [t['trial_id'] for t in other['trials']])
 
 
-class FollowupRecipeTests(unittest.TestCase):
-    def test_mlm_stages_complete_the_same_context_matrix_without_native_length(self):
+class TemplateRecipeTests(unittest.TestCase):
+    def test_mlm_templates_complete_the_same_context_matrix_without_native_length(self):
         from transformers import HfArgumentParser, TrainingArguments
         from cdrseqgen.methods.common.arguments import parse_config_dict, validate_common_args
         from cdrseqgen.methods.mlm.arguments import ModelArguments, DataArguments, GenerationArguments
         from cdrseqgen.methods.mlm.length import resolve_generation_length_policy
         from cdrseqgen.methods.mlm.losses import loss_config_from_args
 
-        controls, _ = spec_trials('configs/experiments/studies/20261007_mlm_no_partner_controls.json', {})
-        screen, _ = spec_trials('configs/experiments/studies/20261007_mlm_dropout_screen.json', {})
+        controls, _ = spec_trials('configs/experiments/templates/no_partner_baseline.json', {})
+        screen, _ = spec_trials('configs/experiments/templates/dropout_ablation.json', {})
         self.assertEqual(len(controls), 2)
         self.assertEqual(len(screen), 4)
         trials = controls + screen
@@ -178,14 +171,14 @@ class FollowupRecipeTests(unittest.TestCase):
                 self.assertEqual(config, common)
         self.assertEqual(evaluations, 10)
 
-    def test_no_partner_controls_cover_each_model_and_seed_with_fixed_judge_context(self):
+    def test_three_method_compare_covers_all_methods_with_fixed_judge_context(self):
         from transformers import HfArgumentParser, TrainingArguments
         from cdrseqgen.methods.common.arguments import parse_config_dict, validate_common_args
-        from cdrseqgen.methods.registry import resolve
-        controls, _ = spec_trials('configs/experiments/studies/20261006_no_partner_controls.json', {})
+        from cdrseqgen.methods.registry import resolve as resolve_method
+
+        controls, _ = spec_trials('configs/experiments/templates/three_method_compare.json', {}, seeds=[42, 43])
         self.assertEqual(len(controls), 6)
-        self.assertEqual(len({(t['config']['method'], t['config']['model_type'], t['config']['seed'])
-                             for t in controls}), 6)
+        self.assertEqual({t['config']['method'] for t in controls}, {'mlm', 'ar', 's2s'})
         for trial in controls:
             config = trial['config']
             with self.subTest(trial=trial['suffix']):
@@ -193,28 +186,31 @@ class FollowupRecipeTests(unittest.TestCase):
                 self.assertEqual(config['context_dropout'], 0)
                 self.assertEqual(config['gen_judge_partner_context'], 'with')
                 self.assertFalse(config['gen_eval_context_ablation'])
-                self.assertEqual(config['num_train_epochs'], 20)
-                self.assertEqual(config['gen_num_examples'], 150)
-                self.assertEqual(config['gen_num_samples'], 20)
-                self.assertEqual(config['gen_seed'], 42)
                 self.assertEqual(config['data_seed'], config['seed'])
                 self.assertEqual(config['eval_split'], 'validation')
-                self.assertEqual(config['learning_rate'], 3e-5 if 'esm2' in config['model_type'] else 1e-4)
-                module = resolve(config['method']).module('arguments')
+                module = resolve_method(config['method']).module('arguments')
                 parser = HfArgumentParser((module.ModelArguments, module.DataArguments,
                     module.GenerationArguments, TrainingArguments))
-                model, data, gen, training = parse_config_dict(parser, {**config, 'use_cpu': True, 'report_to': 'none'})
+                model, data, gen, _ = parse_config_dict(parser, {**config, 'use_cpu': True, 'report_to': 'none'})
                 validate_common_args(model, data, gen, expected_method=config['method'])
-                self.assertEqual(training.get_warmup_steps(1000), 60 if 'esm2' in config['model_type'] else 0)
 
-    def test_confirmation_pairs_change_only_dropout_and_use_new_shared_seeds(self):
+    def test_parameterized_s2s_esm2_dropout_pairs_change_only_dropout(self):
         from transformers import HfArgumentParser, TrainingArguments
         from cdrseqgen.methods.common.arguments import parse_config_dict
         from cdrseqgen.methods.s2s.arguments import ModelArguments, DataArguments, GenerationArguments, validate_args
-        trials, _ = spec_trials('configs/experiments/studies/20261006_esm2_dropout_confirmation.json', {})
+
+        trials, _ = spec_trials(
+            'configs/experiments/templates/dropout_ablation.json',
+            {},
+            base_config='configs/s2s/h3_s2s_esm2_lc.json',
+            extra_overrides={'learning_rate': 3e-5, 'warmup_ratio': 0.06, 'weight_decay': 0.01},
+            seeds=[44, 45],
+        )
         self.assertEqual(len(trials), 4)
-        for index, seed in ((0, 44), (2, 45)):
-            first, second = (dict(t['config']) for t in trials[index:index+2])
+        for seed in (44, 45):
+            pair = sorted([dict(t['config']) for t in trials if t['config']['seed'] == seed],
+                          key=lambda c: c['context_dropout'])
+            first, second = pair
             self.assertEqual(first.pop('context_dropout'), 0)
             self.assertEqual(second.pop('context_dropout'), .5)
             self.assertEqual(first, second)
@@ -226,19 +222,16 @@ class FollowupRecipeTests(unittest.TestCase):
             self.assertEqual(first['learning_rate'], 3e-5)
         for trial in trials:
             parser = HfArgumentParser((ModelArguments, DataArguments, GenerationArguments, TrainingArguments))
-            model, data, gen, training = parse_config_dict(parser,
-                {**trial['config'], 'use_cpu': True, 'report_to': 'none'})
+            model, data, gen, training = parse_config_dict(
+                parser, {**trial['config'], 'use_cpu': True, 'report_to': 'none'})
             validate_args(model, data, gen)
             self.assertEqual(training.get_warmup_steps(1000), 60)
 
 
 # ====================================================================================================
-# from test_queue_tools.py
-# The weekend queue's recipe generator and spec writer, on synthetic batches and the committed templates.
+# Benchmark arms recipe helper tests
 # ====================================================================================================
 
-sys.path.insert(0, str(ROOT / 'experiments/tools'))
-import queue_specs
 FIELDS = ['seed', 'status', 'run_dir', 'trial_id']
 
 def make_batch(directory, trials, rows):
@@ -297,220 +290,39 @@ class ArmsRecipeTests(unittest.TestCase):
             build('queue', [])
 
 
-class QueueSpecTests(unittest.TestCase):
-    def test_twelve_specs_with_the_intended_trials(self):
-        specs = queue_specs.specs()
-        self.assertEqual(len(specs), 12)
-        for method in queue_specs.METHODS:
-            self.assertEqual([t['name'] for t in specs[f'seeds_{method}']['trials']],
-                             [f'{method}_scratch_no_partner_s{s}' for s in queue_specs.SEEDS])
-            for k in (1, 2):
-                trials = specs[f'repeat_{method}_r{k}']['trials']
-                self.assertEqual((len(trials), trials[0]['overrides']['seed']), (1, 42))
-            capacity = specs[f'capacity_{method}']['trials']
-            self.assertEqual(len(capacity), 6)
-            self.assertEqual(len({t['name'] for t in capacity}), 6)
-
-    def test_trials_change_only_the_seed_or_the_size(self):
-        for stem, spec in queue_specs.specs().items():
-            method = stem.split('_')[1]  # seeds_<m>, repeat_<m>_r<k>, capacity_<m>
-            _, source = queue_specs.template(method)
-            for trial in spec['trials']:
-                changed = {k for k in set(trial['overrides']) | set(source['overrides'])
-                           if trial['overrides'].get(k) != source['overrides'].get(k)}
-                self.assertLessEqual(changed, {'seed', 'data_seed', 'hidden_size', 'num_layers',
-                                               'num_encoder_layers', 'num_decoder_layers'}, (stem, trial['name']))
-                self.assertEqual(trial.get('base_config'), source.get('base_config'))
-
-    def test_s2s_depth_is_set_on_both_sides_and_other_methods_leave_it_alone(self):
-        specs = queue_specs.specs()
-        xl = next(t for t in specs['capacity_s2s']['trials'] if '_XL_' in t['name'])['overrides']
-        self.assertEqual((xl['num_encoder_layers'], xl['num_decoder_layers'], xl['num_layers']), (4, 4, 8))
-        for method in ('mlm', 'ar'):
-            self.assertTrue(all('num_encoder_layers' not in t['overrides'] for t in specs[f'capacity_{method}']['trials']))
-
-    def test_committed_specs_match_the_generator(self):
-        for stem, spec in queue_specs.specs().items():
-            self.assertEqual(json.loads((queue_specs.OUT / f'{stem}.json').read_text()), spec, stem)
-
-
 # ====================================================================================================
-# from test_weekend_queue.py
-# Control flow of scripts/weekend_queue.sh with its heavy commands stubbed: order, skipping, isolation, retries.
-# ====================================================================================================
-
-WEEKEND_QUEUE_ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = WEEKEND_QUEUE_ROOT / 'scripts/weekend_queue.sh'
-ENVIRONMENTS = [Path('/home/pang/miniconda3/envs/cdrprj/bin/python'), Path('/mnt/hdd/pang/envs/igcraft/bin/python')]
-
-class QueueFlowTests(unittest.TestCase):
-    def setUp(self):
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        self.queue = Path(temp.name) / 'queue'
-
-    def run_queue(self, command='start', **env):
-        # A distinct tag, so that even a bug could not touch the real weekend batch directories.
-        environment = dict(os.environ, QUEUE_STUB='1', QUEUE_TAG='queue-test', QUEUE_DIR=str(self.queue), RETRY_SLEEP='0', **env)
-        result = subprocess.run(['bash', str(SCRIPT), command], cwd=WEEKEND_QUEUE_ROOT, env=environment, capture_output=True, text=True, timeout=120)
-        self.assert_nothing_real(result)
-        return result
-
-    def assert_nothing_real(self, result):
-        """Stub mode must never reach a heavy command: no refusal, no batch directory, no generated recipe."""
-        self.assertNotIn('REFUSED', result.stdout + result.stderr)
-        for pattern in ('results/runs/queue-test_*', 'results/benchmark/queue-test_*'):
-            self.assertEqual(list(WEEKEND_QUEUE_ROOT.glob(pattern)), [], pattern)
-        if self.queue.exists():
-            for log in (self.queue / 'logs').glob('*.log'):
-                self.assertNotIn('REFUSED', log.read_text())
-
-    def lines(self, prefix):
-        return [line.split(prefix, 1)[1].strip() for line in (self.queue / 'queue.log').read_text().splitlines() if prefix in line]
-
-    def test_a_failure_injected_into_stub_mode_does_not_fall_through_to_real_work(self):
-        # The earlier fail-open hook ran real training exactly here: a matching STUB_FAIL fell through.
-        result = self.run_queue(STUB_FAIL='train_batch seeds_ar')
-        self.assertIn('STUB train_batch seeds_ar', (self.queue / 'logs/train_seeds_seeds_ar.log').read_text())
-        self.assertNotIn('Batch resume', (self.queue / 'logs/train_seeds_seeds_ar.log').read_text())
-        self.assertEqual(list(WEEKEND_QUEUE_ROOT.glob('results/runs/queue-test_*')), [])
-
-    def test_every_stage_runs_once_in_order_and_a_rerun_skips_them(self):
-        result = self.run_queue()
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        started = self.lines('start  ')
-        self.assertEqual(started[:2], ['blind_all', 'igcraft_t1'])
-        self.assertEqual(len(started), 17)
-        for earlier, later in [('igcraft_t1', 'train_seeds_seeds_mlm'), ('train_seeds_seeds_s2s', 'bench_seeds'),
-                               ('bench_seeds', 'train_rep1_repeat_ar_r1'), ('train_rep2_repeat_s2s_r2', 'bench_repeats'),
-                               ('bench_repeats', 'train_capacity_capacity_ar'), ('train_capacity_capacity_s2s', 'bench_capacity')]:
-            self.assertLess(started.index(earlier), started.index(later), (earlier, later))
-        self.assertEqual(len(list((self.queue / 'done').iterdir())), 17)
-        again = self.run_queue()
-        self.assertEqual(again.returncode, 0)
-        self.assertEqual(len(self.lines('skip   ')), 17)
-        self.assertEqual(self.lines('start  ')[17:], [])
-
-    def test_a_failed_training_stage_is_retried_isolated_and_rerun_alone(self):
-        result = self.run_queue(STUB_FAIL='train_batch seeds_ar')
-        self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(sorted(p.name for p in (self.queue / 'failed').iterdir()), ['train_seeds_seeds_ar'])
-        self.assertIn('attempt 2/2 failed', (self.queue / 'logs/train_seeds_seeds_ar.log').read_text())
-        for later in ('bench_seeds', 'train_capacity_capacity_s2s', 'bench_capacity'):
-            self.assertTrue((self.queue / 'done' / later).exists(), later)
-        fixed = self.run_queue()
-        self.assertEqual(fixed.returncode, 0, fixed.stdout)
-        self.assertEqual(self.lines('start  ')[17:], ['train_seeds_seeds_ar'])
-        self.assertFalse(list((self.queue / 'failed').iterdir()))
-
-    def test_status_lists_progress_and_a_missing_queue_is_reported(self):
-        self.assertNotEqual(self.run_queue('status').returncode, 0)
-        self.run_queue()
-        status = self.run_queue('status')
-        self.assertIn('bench_capacity', status.stdout)
-        self.assertIn('failed:  \n', status.stdout)
-
-    def test_a_second_queue_cannot_start_while_one_holds_the_lock(self):
-        self.queue.mkdir(parents=True)
-        (self.queue / 'logs').mkdir()
-        holder = subprocess.Popen(['bash', '-c', f'exec 9> {self.queue}/lock; flock -n 9; sleep 20'])
-        self.addCleanup(holder.kill)
-        import time
-        time.sleep(1)
-        result = self.run_queue()
-        self.assertEqual(result.returncode, 1)
-        self.assertIn('already running', result.stdout)
-
-
-# ====================================================================================================
-# from test_iglm_experiments.py
-# The IgLM experiment specs, the random-init control script and the replay harness.
-#
-# Specs are pinned the way the other shipped recipes are: against the completed AR no-partner control, so a
-# difference between an IgLM arm and a scratch arm is only what the protocol says it is. Scripts run on tiny
-# local GPT-2 weights; nothing here needs the released checkpoints.
+# IgLM base-config + unified tooling tests (experiments/tools/iglm.py: make-randinit & replay)
 # ====================================================================================================
 
 IGLM_EXPERIMENTS_ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(IGLM_EXPERIMENTS_ROOT / "experiments/tools"))
-import iglm_replay
-import make_iglm_randinit
-SPECS = IGLM_EXPERIMENTS_ROOT / "configs/experiments/studies"
-# What an IgLM arm may differ in from the completed scratch AR control: the backbone, the scratch
-# dimensions that do not apply to a pretrained model, and the PLM optimizer settings of the ESM-2 controls.
-ALLOWED = {"model_type", "hidden_size", "num_layers", "num_attention_heads", "learning_rate",
-           "warmup_ratio", "weight_decay", "do_train"}
-
-def trials(stem):
-    with contextlib.chdir(IGLM_EXPERIMENTS_ROOT):
-        return spec_trials(f"configs/experiments/studies/20261102_{stem}.json", {})[0]
+if str(IGLM_EXPERIMENTS_ROOT / "experiments/tools") not in sys.path:
+    sys.path.insert(0, str(IGLM_EXPERIMENTS_ROOT / "experiments/tools"))
+import iglm as iglm_tool
 
 
-def control():
-    with contextlib.chdir(IGLM_EXPERIMENTS_ROOT):
-        found = spec_trials("configs/experiments/studies/20261006_no_partner_controls.json", {})[0]
-    return next(t for t in found if t["suffix"] == "ar_scratch_no_partner_s42")["config"]
-
-
-def differing(first, second):
-    return {key for key in first.keys() | second.keys() if first.get(key, "<absent>") != second.get(key, "<absent>")}
-
-
-def released(config):
-    return Path(config["model_type"].removeprefix("iglm:")).name
-
-
-class SpecTests(unittest.TestCase):
-    def test_trial_matrices(self):
-        zero = trials("iglm_zeroshot")
-        self.assertEqual([(released(t["config"]), t["config"]["do_train"]) for t in zero],
-                         [("IgLM-S", False), ("IgLM", False)])
-        small = trials("iglm_s_finetune")
-        self.assertEqual([t["config"]["learning_rate"] for t in small], [1e-5, 3e-5, 1e-4, 3e-4])
-        self.assertEqual({released(t["config"]) for t in small}, {"IgLM-S"})
-        large = trials("iglm_l_finetune")
-        self.assertEqual([t["config"]["learning_rate"] for t in large], [1e-5, 3e-5])
-        self.assertEqual({released(t["config"]) for t in large}, {"IgLM"})
-        controls = trials("iglm_controls")
-        self.assertEqual([t["config"]["learning_rate"] for t in controls[:3]], [3e-5, 1e-4, 3e-4])
-        self.assertEqual({t["config"]["model_type"] for t in controls[:3]}, {"iglm:results/controls/iglm_s_random_init"})
-        self.assertEqual(controls[3]["config"]["model_type"], "scratch")
-
-    def test_every_iglm_arm_differs_from_the_scratch_control_only_as_declared(self):
-        reference = control()
-        for stem in ("iglm_zeroshot", "iglm_s_finetune", "iglm_l_finetune", "iglm_controls"):
-            for trial in trials(stem):
-                if trial["config"]["model_type"] == "scratch":
-                    continue
-                with self.subTest(trial=trial["suffix"]):
-                    self.assertEqual(differing(trial["config"], reference) - ALLOWED, set())
-                    self.assertNotIn("hidden_size", trial["config"])      # the checkpoint fixes its own shape
-
-    def test_the_size_matched_scratch_control_changes_only_its_size(self):
-        scratch = trials("iglm_controls")[3]["config"]
-        self.assertEqual(differing(scratch, control()),
-                         {"hidden_size", "num_layers", "num_attention_heads", "intermediate_size"})
-        self.assertEqual((scratch["hidden_size"], scratch["num_layers"], scratch["num_attention_heads"],
-                          scratch["intermediate_size"]), (192, 3, 6, 768))     # IgLM-S's shape
-
-    def test_shared_protocol_matches_the_completed_controls(self):
-        for stem in ("iglm_zeroshot", "iglm_s_finetune", "iglm_l_finetune", "iglm_controls"):
-            for trial in trials(stem):
-                config = trial["config"]
-                with self.subTest(trial=trial["suffix"]):
-                    self.assertFalse(config["include_partner_chain"])
-                    self.assertEqual((config["seed"], config["data_seed"]), (42, 42))
-                    self.assertEqual((config["gen_num_examples"], config["gen_num_samples"], config["gen_seed"]),
-                                     (150, 20, 42))
-                    self.assertEqual(config["gen_judge_partner_context"], "with")      # Table 8's judge policy
-                    self.assertEqual(config["eval_split"], "validation")
-                    self.assertEqual(config["gen_max_new_tokens"], 97)
-                    self.assertTrue(config["run_generative_eval"])
-                    self.assertTrue(iglm.MIN_MAX_LEN <= config["max_len"] <= 512)
-
-    def test_zero_shot_trials_are_the_only_ones_that_skip_training(self):
-        for stem in ("iglm_s_finetune", "iglm_l_finetune", "iglm_controls"):
-            self.assertTrue(all(t["config"]["do_train"] for t in trials(stem)))
+class IgLMTemplateTests(unittest.TestCase):
+    def test_lr_screen_over_iglm_base_preserves_shared_ar_protocol(self):
+        with contextlib.chdir(IGLM_EXPERIMENTS_ROOT):
+            trials, _ = spec_trials(
+                "configs/experiments/templates/lr_screen.json",
+                {},
+                base_config="configs/experiments/bases/h3_ar_iglm.json",
+                extra_overrides={"model_type": "iglm:IgLM-S"},
+            )
+        self.assertEqual([t["config"]["learning_rate"] for t in trials], [1e-5, 3e-5, 1e-4, 3e-4])
+        for trial in trials:
+            config = trial["config"]
+            with self.subTest(trial=trial["suffix"]):
+                self.assertEqual(config["method"], "ar")
+                self.assertFalse(config["include_partner_chain"])
+                self.assertEqual((config["seed"], config["data_seed"]), (42, 42))
+                self.assertEqual((config["gen_num_examples"], config["gen_num_samples"], config["gen_seed"]),
+                                 (150, 20, 42))
+                self.assertEqual(config["gen_judge_partner_context"], "with")
+                self.assertEqual(config["eval_split"], "validation")
+                self.assertEqual(config["gen_max_new_tokens"], 97)
+                self.assertTrue(config["run_generative_eval"])
+                self.assertTrue(iglm.MIN_MAX_LEN <= config["max_len"] <= 512)
 
 
 class RandomInitTests(unittest.TestCase):
@@ -524,10 +336,10 @@ class RandomInitTests(unittest.TestCase):
                                    n_head=4)).save_pretrained(self.source)
 
     def test_control_is_a_loadable_untrained_iglm_source_with_provenance(self):
-        record = make_iglm_randinit.create(self.source, self.root / "control", seed=3)
+        record = iglm_tool.create_randinit(self.source, self.root / "control", seed=3)
         backbone = resolve("iglm:" + str(self.root / "control"))
         self.assertEqual(backbone.id, "iglm")
-        self.assertEqual(resolve(str(self.root / "control")).id, "iglm")     # recognised by its marker, without the prefix
+        self.assertEqual(resolve(str(self.root / "control")).id, "iglm")
         model = backbone.load_training_model("iglm:" + str(self.root / "control"), vocab_size=33, max_len=384)
         self.assertEqual(sum(p.numel() for p in model.parameters()), record["parameters"])
         released_weights = GPT2LMHeadModel.from_pretrained(self.source).state_dict()["transformer.wte.weight"]
@@ -535,36 +347,42 @@ class RandomInitTests(unittest.TestCase):
         self.assertEqual(json.loads((self.root / "control/RANDOM_INIT.json").read_text())["seed"], 3)
         self.assertEqual((self.root / "control/vocab.txt").read_text().split(), list(iglm.NATIVE_VOCAB))
 
+    def test_make_randinit_cli_subcommand(self):
+        out = self.root / "cli_control"
+        rc = iglm_tool.main(["make-randinit", "--source", str(self.source), "--output", str(out), "--seed", "7"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(json.loads((out / "RANDOM_INIT.json").read_text())["seed"], 7)
+
     def test_initialisation_is_seeded_and_never_overwrites_silently(self):
-        first = make_iglm_randinit.create(self.source, self.root / "a", seed=1)
-        again = make_iglm_randinit.create(self.source, self.root / "b", seed=1)
-        other = make_iglm_randinit.create(self.source, self.root / "c", seed=2)
+        first = iglm_tool.create_randinit(self.source, self.root / "a", seed=1)
+        again = iglm_tool.create_randinit(self.source, self.root / "b", seed=1)
+        other = iglm_tool.create_randinit(self.source, self.root / "c", seed=2)
         self.assertEqual(first["weights_sha256"], again["weights_sha256"])
         self.assertNotEqual(first["weights_sha256"], other["weights_sha256"])
         with self.assertRaises(FileExistsError):
-            make_iglm_randinit.create(self.source, self.root / "a", seed=1)
-        make_iglm_randinit.create(self.source, self.root / "a", seed=2, force=True)
+            iglm_tool.create_randinit(self.source, self.root / "a", seed=1)
+        iglm_tool.create_randinit(self.source, self.root / "a", seed=2, force=True)
 
     def test_a_foreign_architecture_is_refused(self):
         foreign = self.root / "foreign"
         foreign.mkdir()
         GPT2LMHeadModel(GPT2Config(vocab_size=50, n_positions=64, n_embd=16, n_layer=1, n_head=4)).save_pretrained(foreign)
         with self.assertRaises(ValueError):
-            make_iglm_randinit.create(foreign, self.root / "out", seed=0)
+            iglm_tool.create_randinit(foreign, self.root / "out", seed=0)
 
     def test_force_cannot_destroy_the_source_or_an_existing_control_on_bad_input(self):
-        output = self.root / 'control'
-        first = make_iglm_randinit.create(self.source, output, seed=1)
-        for destination in (self.source, self.root, self.source / 'nested'):
-            with self.subTest(destination=destination), self.assertRaisesRegex(ValueError, 'must not overlap'):
-                make_iglm_randinit.create(self.source, destination, seed=1, force=True)
-        foreign = self.root / 'foreign'
+        output = self.root / "control"
+        first = iglm_tool.create_randinit(self.source, output, seed=1)
+        for destination in (self.source, self.root, self.source / "nested"):
+            with self.subTest(destination=destination), self.assertRaisesRegex(ValueError, "must not overlap"):
+                iglm_tool.create_randinit(self.source, destination, seed=1, force=True)
+        foreign = self.root / "foreign"
         foreign.mkdir()
-        (foreign / 'config.json').write_text('{"model_type":"gpt2","vocab_size":50,"n_positions":64}')
+        (foreign / "config.json").write_text('{"model_type":"gpt2","vocab_size":50,"n_positions":64}')
         with self.assertRaises(ValueError):
-            make_iglm_randinit.create(foreign, output, seed=1, force=True)
-        self.assertEqual(make_iglm_randinit.sha256(output / 'model.safetensors'), first['weights_sha256'])
-        self.assertTrue((self.source / 'config.json').is_file())
+            iglm_tool.create_randinit(foreign, output, seed=1, force=True)
+        self.assertEqual(iglm_tool.sha256(output / "model.safetensors"), first["weights_sha256"])
+        self.assertTrue((self.source / "config.json").is_file())
 
 
 class ReplayTests(unittest.TestCase):
@@ -600,14 +418,14 @@ class ReplayTests(unittest.TestCase):
         records = []
         for record in self.MANIFEST["records"]:
             seed = stable_example_seed(42, record["example_id"])
-            iglm_replay.seed_everything(seed)
+            iglm_tool.seed_everything(seed)
             framework = dict(pt1=record["pt1"], pt2=record["pt2"], target_length=0, max_len=256, partner_chain=None,
                              antigen=None, target_region="h3", chain_token="[HEAVY]", species_token="[HUMAN]")
             from cdrseqgen.datasets.dataset_ar import build_causal_prompt
             prompt, _ = build_causal_prompt(tokenizer, framework)
             draws = sample_loops(model, tokenizer, prompt, device=torch.device("cpu"), num_samples=attempts,
                                  temperature=1.0, top_k=0, top_p=0.9, max_new_tokens=97, generator=None)
-            outcome = iglm_replay.ours_attempts(draws)
+            outcome = iglm_tool.ours_attempts(draws)
             records.append(dict(
                 example_id=record["example_id"], seed=seed,
                 raw_generations=[dict(attempt=n, loop=v, valid_generation=True)
@@ -616,8 +434,8 @@ class ReplayTests(unittest.TestCase):
         return dict(sampling=sampling, model=dict(name="IgLM", checkpoint_sha256=None), records=records)
 
     def replay(self, generations, **options):
-        return iglm_replay.replay(generations, self.MANIFEST, self.directory, torch.device("cpu"),
-                                  options.pop("max_len", 256), **options)
+        return iglm_tool.replay(generations, self.MANIFEST, self.directory, torch.device("cpu"),
+                                options.pop("max_len", 256), **options)
 
     def test_a_batch_made_by_the_same_procedure_replays_exactly(self):
         generations = self.stored()
@@ -625,7 +443,24 @@ class ReplayTests(unittest.TestCase):
         report = self.replay(generations)
         self.assertEqual((report["examples_identical"], report["examples"]), (3, 3))
         self.assertEqual(report["attempts_identical"], 12)
-        self.assertFalse(report["weights_match"])          # no stored hash to match
+        self.assertFalse(report["weights_match"])
+
+    def test_replay_cli_subcommand_writes_report(self):
+        generations = self.stored(attempts=2)
+        generations["model"]["checkpoint_sha256"] = iglm_tool.sha256(self.directory / "model.safetensors")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            gen_path = root / "gen.json"
+            man_path = root / "manifest.json"
+            out_path = root / "report.json"
+            gen_path.write_text(json.dumps(generations))
+            man_path.write_text(json.dumps(self.MANIFEST))
+            rc = iglm_tool.main([
+                "replay", "--generations", str(gen_path), "--manifest", str(man_path),
+                "--model-dir", str(self.directory), "--device", "cpu", "--output", str(out_path),
+            ])
+            self.assertEqual(rc, 0)
+            self.assertEqual(json.loads(out_path.read_text())["verdict"], "pass")
 
     def test_one_changed_draw_is_found_at_its_attempt(self):
         generations = self.stored()
@@ -647,14 +482,14 @@ class ReplayTests(unittest.TestCase):
 
     def test_comparison_rules(self):
         stored = {1: ("ok", "AC"), 2: ("fail", "x"), 3: ("ok", "DE")}
-        self.assertEqual(iglm_replay.compare(stored, {1: ("ok", "AC"), 2: ("fail", "y"), 3: ("ok", "DE")}, 3), (None, 3))
-        self.assertEqual(iglm_replay.compare(stored, {1: ("ok", "AC"), 2: ("ok", "F"), 3: ("ok", "DE")}, 3), (2, 2))
-        self.assertEqual(iglm_replay.compare(stored, {1: ("ok", "AC")}, 3), (2, 1))
-        self.assertEqual(iglm_replay.compare({}, {}, 2), (1, 0))
-        self.assertEqual(iglm_replay.compare({1: ('fail', 'x')}, {}, 1), (1, 0))
+        self.assertEqual(iglm_tool.compare(stored, {1: ("ok", "AC"), 2: ("fail", "y"), 3: ("ok", "DE")}, 3), (None, 3))
+        self.assertEqual(iglm_tool.compare(stored, {1: ("ok", "AC"), 2: ("ok", "F"), 3: ("ok", "DE")}, 3), (2, 2))
+        self.assertEqual(iglm_tool.compare(stored, {1: ("ok", "AC")}, 3), (2, 1))
+        self.assertEqual(iglm_tool.compare({}, {}, 2), (1, 0))
+        self.assertEqual(iglm_tool.compare({1: ("fail", "x")}, {}, 1), (1, 0))
         draws = [dict(loop="", complete=True, valid=True), dict(loop="AC", complete=False, valid=False),
                  dict(loop="AC", complete=True, valid=True)]
-        self.assertEqual([kind for kind, _ in iglm_replay.ours_attempts(draws).values()], ["fail", "fail", "ok"])
+        self.assertEqual([kind for kind, _ in iglm_tool.ours_attempts(draws).values()], ["fail", "fail", "ok"])
 
 
 if __name__ == "__main__":

@@ -46,14 +46,12 @@ def parser():
         epilog='Legacy commands still work: run.sh <gpus> [suite ...], '
                'run.sh <gpus> spec FILE, run.sh <gpus> sweep [preset] [config].')
     commands = result.add_subparsers(dest='command')
-    list_cmd = commands.add_parser('list', help='list templates, studies, suites and sweeps')
-    list_filter = list_cmd.add_mutually_exclusive_group()
-    list_filter.add_argument('--templates', action='store_true', help='show only reusable templates')
-    list_filter.add_argument('--studies', action='store_true', help='show only archived dated studies')
+    list_cmd = commands.add_parser('list', help='list templates, suites and sweeps')
+    list_cmd.add_argument('--templates', action='store_true', help='show only reusable templates')
     for name in ('plan', 'run'):
         command = commands.add_parser(name, help=('inspect without running' if name == 'plan'
                                                   else 'start a fresh batch'))
-        command.add_argument('experiment', help='template/study name, spec JSON, suite, or sweep:PRESET')
+        command.add_argument('experiment', help='template name, spec JSON path, suite, or sweep:PRESET')
         command.add_argument('--gpus', default='0', help='comma-separated GPU IDs (default: 0)')
         command.add_argument('--data', help='explicit corpus override')
         command.add_argument('--config', help='base config override for a template/spec or sweep:PRESET')
@@ -85,7 +83,7 @@ def named_main(argv=None):
         if args.command is None:
             argument_parser.print_help()
         elif args.command == 'list':
-            show_list(kind='template' if args.templates else ('study' if args.studies else None))
+            show_list(kind='template' if args.templates else None)
         elif args.command == 'status':
             status = batch_status(Path(args.batch).expanduser().resolve())
             if args.json:

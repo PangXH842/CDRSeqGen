@@ -134,15 +134,15 @@ os.execv(sys.executable, [sys.executable, *args])
         listed = self.invoke('list')
         self.assertEqual(listed.returncode, 0, listed.stderr)
         self.assertIn('multiseed', listed.stdout)
-        self.assertIn('mlm_no_partner_controls', listed.stdout)
+        self.assertIn('no_partner_baseline', listed.stdout)
         self.assertIn('sweep:lr', listed.stdout)
         only_templates = self.invoke('list', '--templates')
         self.assertEqual(only_templates.returncode, 0, only_templates.stderr)
         self.assertIn('multiseed', only_templates.stdout)
-        self.assertNotIn('mlm_no_partner_controls', only_templates.stdout)
-        named = self.invoke('plan', 'mlm_no_partner_controls', '--gpus', '2,5', '--json')
+        self.assertNotIn('sweep:lr', only_templates.stdout)
+        named = self.invoke('plan', 'no_partner_baseline', '--gpus', '2,5', '--json')
         self.assertEqual(named.returncode, 0, named.stderr)
-        legacy = self.plan('2,5', 'spec', 'configs/experiments/studies/20261007_mlm_no_partner_controls.json')
+        legacy = self.plan('2,5', 'spec', 'configs/experiments/templates/no_partner_baseline.json')
         self.assertEqual(json.loads(named.stdout), legacy)
         sweep = self.invoke('plan', 'sweep:lr', '--config', 'configs/s2s/h3_s2s_scratch.json',
                             '--grid', 'lr=1e-4', '--grid', 'seed=42,43', '--json')
@@ -150,7 +150,7 @@ os.execv(sys.executable, [sys.executable, *args])
         legacy_sweep = self.plan('0', 'sweep', 'lr', 'configs/s2s/h3_s2s_scratch.json',
                                  LRS='1e-4', SEEDS='42 43')
         self.assertEqual(json.loads(sweep.stdout), legacy_sweep)
-        relocated = self.invoke('plan', 'mlm_no_partner_controls', '--data', str(self.corpus), '--json')
+        relocated = self.invoke('plan', 'no_partner_baseline', '--data', str(self.corpus), '--json')
         self.assertEqual(relocated.returncode, 0, relocated.stderr)
         self.assertEqual(json.loads(relocated.stdout), legacy)
         self.assertFalse((self.workspace / 'results').exists())
@@ -219,7 +219,7 @@ os.execv(sys.executable, [sys.executable, *args])
         for key, value in (('SEED', '99'), ('EXPERIMENT_DIR', 'old_batch'), ('DRY_RUN', '1'),
                            ('LRS', '1e-3'), ('DATA_PATH', str(self.corpus))):
             with self.subTest(key=key):
-                result = self.invoke('run', 'mlm_no_partner_controls', **{key: value})
+                result = self.invoke('run', 'no_partner_baseline', **{key: value})
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn('unset ' + key, result.stderr)
         for args in (('plan', 'nonexistent'), ('plan', 'compare', '--gpus', '0,0'),
@@ -227,28 +227,28 @@ os.execv(sys.executable, [sys.executable, *args])
                      ('plan', 'sweep:lr', '--grid', 'seed=42', '--grid', 'seed=43')):
             with self.subTest(args=args):
                 self.assertNotEqual(self.invoke(*args).returncode, 0)
-        original = self.workspace / 'configs/experiments/studies/20261007_mlm_no_partner_controls.json'
+        original = self.workspace / 'configs/experiments/templates/no_partner_baseline.json'
         shutil.copyfile(original, original.with_name('duplicate.json'))
         result = self.invoke('list')
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('Ambiguous experiment name', result.stderr)
         explicit = self.invoke('plan', str(original), '--json')
         self.assertEqual(explicit.returncode, 0, explicit.stderr)
-        self.assertEqual(json.loads(explicit.stdout)['name'], 'mlm_no_partner_controls')
+        self.assertEqual(json.loads(explicit.stdout)['name'], 'no_partner_baseline')
         self.assertFalse(self.records())
 
     def test_named_status_and_resume_use_frozen_configs_and_retry_only_incomplete_trials(self):
         output = self.workspace / 'named batch'
-        first = self.invoke('run', 'mlm_no_partner_controls', '--gpus', '2,5', '--output', str(output))
+        first = self.invoke('run', 'no_partner_baseline', '--gpus', '2,5', '--output', str(output))
         self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
         self.assertEqual(len(self.records()), 2)
         status = self.invoke('status', str(output), '--json')
         self.assertEqual(status.returncode, 0, status.stderr)
         self.assertEqual(json.loads(status.stdout)['completed'], 2)
-        retry_as_new = self.invoke('run', 'mlm_no_partner_controls', '--output', str(output))
+        retry_as_new = self.invoke('run', 'no_partner_baseline', '--output', str(output))
         self.assertNotEqual(retry_as_new.returncode, 0)
         self.assertIn('use run.sh resume', retry_as_new.stderr)
-        spec_path = self.workspace / 'configs/experiments/studies/20261007_mlm_no_partner_controls.json'
+        spec_path = self.workspace / 'configs/experiments/templates/no_partner_baseline.json'
         spec = json.loads(spec_path.read_text())
         spec['trials'][0]['overrides']['seed'] = 99
         spec_path.write_text(json.dumps(spec))
@@ -274,7 +274,7 @@ os.execv(sys.executable, [sys.executable, *args])
 
     def test_named_resume_checks_source_trial_identity_and_active_lock(self):
         output = self.workspace / 'frozen'
-        launched = self.invoke('run', 'mlm_no_partner_controls', '--output', str(output))
+        launched = self.invoke('run', 'no_partner_baseline', '--output', str(output))
         self.assertEqual(launched.returncode, 0, launched.stdout + launched.stderr)
         plan_path = output / 'plan.json'
         original = json.loads(plan_path.read_text())

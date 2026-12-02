@@ -31,6 +31,7 @@ All adapters consume the same frozen, model-independent manifest of antibody str
 | | [`analysis/extend.py`](analysis/extend.py) | Merge newly scored external batches into a finished comparison |
 | | [`analysis/variability.py`](analysis/variability.py) | Seven-seed spread, same-seed determinism, capacity scan, sensitivity, and core-endpoint analysis |
 | | [`analysis/leakage.py`](analysis/leakage.py) | Local same-length split-overlap and holdout-eligibility audit (CPU-only) |
+| | [`analysis/gapped_leakage.py`](analysis/gapped_leakage.py) | Exact length-agnostic (gapped Levenshtein) H3 split-overlap audit for frozen manifests (CPU-only) |
 | | [`analysis/developability.py`](analysis/developability.py) | Pure-Python CDR-H3 sequence developability and chemical liability profiler (CPU-only) |
 | | [`analysis/plot_comparison.py`](analysis/plot_comparison.py) | Four-panel matched recovery, length, position, and diversity dashboard |
 | **Inputs & notes** | `manifests/` | Frozen manifests + `.sha256` sidecars: the active OAS4 ones and the earlier one-donor pilot manifests (`oas_h3_*_v1`; the paper's evidence exporter reads the validation one by this path) |

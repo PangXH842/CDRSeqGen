@@ -1,22 +1,14 @@
-# Current data files and the local compatibility link used by historical run configs.
+# Local data, outputs, and archived scratch/campaign/personal files.
 /data/
+/results/
+/local/
+
+# Legacy symlink & defensive guards against misplaced downloads or bytecode.
 /dataset/data
-# Catch misplaced raw/processed downloads without ignoring dataset source code or fixtures.
 **/data/raw/
 **/data/processed/
 *.token
-/results/
 old/
 */old/
 __pycache__/
 *.pyc
-/temp/
-
-# Personal manual-review checklist, kept locally.
-/docs/RECLAMATION.md
-
-# Personal publication plan (ISMB and fallbacks), kept locally.
-/docs/PUBLICATION_PLAN.md
-
-# Local-only notes, scratch logs, and archived artifacts.
-/local/

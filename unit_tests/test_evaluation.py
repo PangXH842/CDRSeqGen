@@ -178,8 +178,8 @@ class ContextEvaluationTests(unittest.TestCase):
         self.assertEqual(len({first,second,third}),3)
 
     def test_spec_pairs_differ_only_in_training_dropout(self):
-        trials,_=spec_trials('configs/experiments/studies/20260915_context_dropout.json',{})
-        self.assertEqual(len(trials),12)
+        trials,_=spec_trials('configs/experiments/templates/dropout_ablation.json',{})
+        self.assertEqual(len(trials),4)
         for i in range(0,len(trials),2):
             a,b=(dict(t['config']) for t in trials[i:i+2])
             self.assertEqual(a.pop('context_dropout'),0.)

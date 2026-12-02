@@ -57,18 +57,31 @@ from cdrseqgen.datasets.dataset_s2s import (
 
 class DiagnosticsTests(unittest.TestCase):
     def test_suite_controls_and_schedule(self):
-        trials, _ = spec_trials('configs/experiments/studies/20260914_igbert_diagnostic.json', {})
-        self.assertEqual([(t['config']['learning_rate'], t['config']['freeze_encoder']) for t in trials],
-                         [(3e-5, False), (1e-5, False), (3e-5, True)])
-        for t in trials:
-            c = t['config']
-            self.assertEqual(c['num_train_epochs'], 10)
-            self.assertEqual(c['diagnostic_stop_epoch'], 3)
-            self.assertIsNone(c['save_total_limit'])
-            self.assertFalse(c['run_generative_eval'])
-        self.assertEqual(len(suite_trials(['s2s_igbert', 's2s_igbert'], {})), 2)
-        with self.assertRaises(ValueError):
-            spec_trials('configs/experiments/studies/20260914_igbert_diagnostic.json', {'FREEZE_ENCODER': 'true'})
+        spec = dict(
+            name='igbert_diagnostic',
+            base_config='configs/s2s/h3_s2s_igbert_lc.json',
+            overrides=dict(num_train_epochs=10, diagnostic_stop_epoch=3, save_total_limit=None, run_generative_eval=False),
+            trials=[
+                dict(name='orig', overrides=dict(learning_rate=3e-5, freeze_encoder=False)),
+                dict(name='low_lr', overrides=dict(learning_rate=1e-5, freeze_encoder=False)),
+                dict(name='frozen', overrides=dict(learning_rate=3e-5, freeze_encoder=True)),
+            ],
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            spec_path = Path(tmp) / 'diag.json'
+            spec_path.write_text(json.dumps(spec))
+            trials, _ = spec_trials(str(spec_path), {})
+            self.assertEqual([(t['config']['learning_rate'], t['config']['freeze_encoder']) for t in trials],
+                             [(3e-5, False), (1e-5, False), (3e-5, True)])
+            for t in trials:
+                c = t['config']
+                self.assertEqual(c['num_train_epochs'], 10)
+                self.assertEqual(c['diagnostic_stop_epoch'], 3)
+                self.assertIsNone(c['save_total_limit'])
+                self.assertFalse(c['run_generative_eval'])
+            self.assertEqual(len(suite_trials(['s2s_igbert', 's2s_igbert'], {})), 2)
+            with self.assertRaises(ValueError):
+                spec_trials(str(spec_path), {'FREEZE_ENCODER': 'true'})
 
     def test_real_trainer_stops_without_shortening_schedule(self):
         torch.set_num_threads(1)

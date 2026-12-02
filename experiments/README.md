@@ -4,8 +4,8 @@ Everything for configuring and running experiments, in one place. Run it from th
 
 ```bash
 python -m experiments list
-python -m experiments plan mlm_no_partner_controls --gpus 0
-python -m experiments run mlm_no_partner_controls --gpus 0
+python -m experiments plan no_partner_baseline --gpus 0
+python -m experiments run no_partner_baseline --gpus 0
 python -m experiments status results/runs/<batch>
 python -m experiments resume results/runs/<batch> --gpus 0
 python -m experiments 0,1 compare                 # legacy forms: <gpus> [suite ...] | sweep ... | spec FILE
@@ -26,8 +26,8 @@ is described in [specs/README.md](specs/README.md).
 | `execute.py` | Lock, GPU shards, journal, resume, then the report |
 | `report.py` | Tables and plots after a batch |
 | `recipes.py` | Named recipes, plan display, refusal of hidden legacy overrides |
-| `specs/` | Experiment definitions (`templates/`, `studies/`, `bases/`); `configs/experiments` links here |
-| `tools/` | `queue_specs.py`, `make_iglm_randinit.py`, `iglm_replay.py`, `organize_results.py` |
+| `specs/` | Experiment definitions (`templates/`, `bases/`); `configs/experiments` links here |
+| `tools/` | `iglm.py` (`replay`, `make-randinit`), `organize_results.py` |
 
 The base training configs stay in `configs/{ar,mlm,s2s}`. Specs refer to them, and to `configs/experiments/bases/`,
 by repository-relative path, so the `configs/experiments` link has to stay (see below).

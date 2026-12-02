@@ -59,9 +59,9 @@ Supporting guides live in [docs/](docs/README.md).
 
 ## Current handoff
 
-1. **Run Tier 1 held-out `n = 1,000` follow-up GPU experiments** via `scripts/run_tier1_experiments.sh` (`MLM ESM-2` 2 seeds, 3-seed `IgLM-S` vs. same-arch random-init controls, `IgCraft T = 1.0`, and held-out `context_dropout` confirmation across 20 checkpoints).
-2. **Present iAIM 2026 Poster `DR04`** (Fri 4 Dec 2026, 12:54–13:04; pitch & Q&A master sheet at `../paper/iaim2026/poster/QA_CHEATSHEET.md` / `.docx`) and fold Tier 1 results into the 9-page two-column manuscript (`../paper/manuscript/main.pdf`, standalone `supplement.pdf`).
-3. **Continue manual code review** per [Operation Reclamation](docs/RECLAMATION.md) (new optimization blocks in already-reviewed `sampling.py` files are tagged `[REVISED 2026-11-27]`).
+1. **Tier 1 held-out `n = 1,000` follow-up GPU experiments are complete** (`MLM ESM-2` 2 seeds, 3-seed `IgLM-S` vs. same-arch random-init controls, `IgCraft T = 1.0`, developability audit, and 40-evaluation held-out `context_dropout` confirmation across 20 checkpoints) and folded into the 10-page two-column manuscript (`../paper/manuscript/main.pdf`, 14-page `supplement.pdf`, Tables S1–S27).
+2. **Present iAIM 2026 Poster `DR04`** (Fri 4 Dec 2026, 12:54–13:04; 5-page spoken script & Q&A cue sheet at `../paper/iaim2026/poster/iAIM2026_DR04_Pitch_and_QA_Cheatsheet.docx`).
+3. **Continue manual code review** per local checklist (`local/docs/RECLAMATION.md`; new optimization blocks in already-reviewed `sampling.py` files are tagged `[REVISED 2026-11-27]`).
 
 All experiments remain user-run. See [project status](docs/PROJECT_STATUS.md) and [docs/CHANGELOG.md](docs/CHANGELOG.md) for detailed logs.
 
