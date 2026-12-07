@@ -17,19 +17,19 @@ Install Conda and put it on `PATH`, then run from the repository root:
 bash env.sh             # creates all environments discovered from requirements/*.txt
 bash env.sh list        # list available requirement profiles
 # Or individually: bash env.sh cdrprj / bash env.sh iglm
-bash scripts/verify_env.sh
-conda run --no-capture-output -n cdrprj bash scripts/unit_tests.sh
+bash requirements/verify_env.sh
+conda run --no-capture-output -n cdrprj bash unit_tests/run.sh
 ```
 
 `env.sh` refuses to overwrite existing environment names and stops on any installation or dependency error. Conda supplies Python 3.11 and `pip`; `pip` installs the pinned stack (requires Linux + an NVIDIA driver compatible with CUDA 12.8 wheels; see the [PyTorch CUDA 12.8 release notes](https://pytorch.org/blog/pytorch-2-7/)).
 
-`scripts/verify_env.sh` runs `pip check`, exercises tensor forward/backward on visible GPUs in both environments, imports training and baseline dependencies, renders a headless plot, and checks CPU Trainer TensorBoard event logging. For a CPU-only check without CUDA, run:
+`requirements/verify_env.sh` runs `pip check`, exercises tensor forward/backward on visible GPUs in both environments, imports training and baseline dependencies, renders a headless plot, and checks CPU Trainer TensorBoard event logging. For a CPU-only check without CUDA, run:
 
 ```bash
-bash scripts/verify_env.sh all --cpu
+bash requirements/verify_env.sh all --cpu
 ```
 
-For launchers, `scripts/run.sh` activates `$HOME/miniconda3` (`cdrprj`) when present; otherwise set `PYTHON=/absolute/path/to/env/bin/python`.
+For launchers, `experiments/run.sh` activates `$HOME/miniconda3` (`cdrprj`) when present; otherwise set `PYTHON=/absolute/path/to/env/bin/python`.
 
 ## Offline HuggingFace cache and verification
 
@@ -44,7 +44,7 @@ When running on an offline host, set `HF_HOME` (or populate `~/.cache/huggingfac
 Verify offline model loading on GPU 0:
 
 ```bash
-CUDA_VISIBLE_DEVICES=0 HF_HUB_OFFLINE=1 bash scripts/verify_env.sh all
+CUDA_VISIBLE_DEVICES=0 HF_HUB_OFFLINE=1 bash requirements/verify_env.sh all
 ```
 
 Example standalone evaluation check on a saved checkpoint:

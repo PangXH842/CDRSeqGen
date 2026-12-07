@@ -49,7 +49,7 @@ Supporting guides live in [docs/](docs/README.md).
 | [Model integration](docs/MODEL_INTEGRATION.md) | Future-model hooks, registry wiring, native protocols, and extension choices |
 | [Method workflow map](cdrseqgen/methods/common/README.md) | Call graph and stage ownership across MLM, AR, and S2S |
 | [Benchmark guide](benchmark/README.md) | Adapter contracts, matched evaluation, scoring, developability, and leakage audits |
-| [Test guide](unit_tests/README.md) | Offline CPU unit tests and coverage (`bash scripts/unit_tests.sh`) |
+| [Test guide](unit_tests/README.md) | Offline CPU unit tests and coverage (`bash unit_tests/run.sh`) |
 
 ## Citation & Reproducibility
 
@@ -62,8 +62,8 @@ Run from the repository root. For a fresh installation:
 
 ```bash
 bash env.sh                         # creates cdrprj and iglm; refuses existing names
-bash scripts/verify_env.sh           # dependency, GPU and plotting checks
-conda run --no-capture-output -n cdrprj bash scripts/unit_tests.sh
+bash requirements/verify_env.sh     # dependency, GPU and plotting checks
+conda run --no-capture-output -n cdrprj bash unit_tests/run.sh
 conda activate cdrprj
 ```
 
@@ -89,9 +89,9 @@ See [source-specific commands](docs/WORKFLOW.md#preprocessing-quick-reference) a
 Discover and inspect batches before selecting a run:
 
 ```bash
-./scripts/run.sh list
-./scripts/run.sh plan compare --gpus 0
-./scripts/run.sh status results/runs/BATCH
+./experiments/run.sh list
+./experiments/run.sh plan compare --gpus 0
+./experiments/run.sh status results/runs/BATCH
 ```
 
 `list` and `plan` do not launch training. `BATCH` is the saved batch directory to inspect.
@@ -136,16 +136,16 @@ decoder-selection `print()` messages bypass logging handlers.
 ```text
 docs/                       User/developer guides (REPRODUCE, ENVIRONMENT, WORKFLOW, ARCHITECTURE, MODELS, ARGUMENTS)
 configs/                    Canonical per-backbone configs ({mlm,ar,s2s}/) and multi-trial templates (templates/)
-experiments/                Multi-trial planner, executor, resume engine, and IgLM utilities (python -m experiments)
+experiments/                Experiment launcher (run.sh), planner, executor, resume engine, and IgLM tools
 cdrseqgen/datasets/         Source preprocessing and method-specific dataset views
 cdrseqgen/methods/          Registry, common workflows, and mlm/ar/s2s implementations
 cdrseqgen/eval/             Shared sequence metrics, developability profiling, scoring loops, and reports
 cdrseqgen/visualization/    Tables, plots, and experiment dashboards
 benchmark/                  External/local adapters, frozen manifests/recipes, scoring, and leakage audits
-scripts/                    Thin shell entrypoints (run.sh, unit_tests.sh, verify_env.sh)
+requirements/               Pinned env profiles (cdrprj.txt, iglm.txt) and verifier (verify_env.sh)
 data/                       Raw inputs and processed corpora (gitignored)
 results/                    Saved plans, checkpoints, candidates, scores, and audits (gitignored)
-unit_tests/                 Offline CPU regression suite (973 tests)
+unit_tests/                 Offline CPU regression suite (973 tests; ./unit_tests/run.sh)
 ```
 
 The [full architecture reference](docs/ARCHITECTURE.md) describes individual modules,

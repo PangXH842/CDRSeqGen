@@ -11,10 +11,10 @@ This guide walks through reproducing the paper's held-out OAS4 CDR-H3 infilling 
 ```bash
 # Create the core (cdrprj) and external IgLM (iglm) environments
 bash env.sh
-bash scripts/verify_env.sh all
+bash requirements/verify_env.sh all
 
 # Run the offline CPU unit test suite (no GPU or data download required)
-conda run --no-capture-output -n cdrprj bash scripts/unit_tests.sh
+conda run --no-capture-output -n cdrprj bash unit_tests/run.sh
 conda activate cdrprj
 ```
 
@@ -39,34 +39,34 @@ See [WORKFLOW.md](WORKFLOW.md) for preprocessing flags and SAbDab2 support. The 
 
 ## 3. Training Paper Models via Parameterized Templates
 
-All training recipes run through `./scripts/run.sh` and [configs/templates/](../configs/templates/README.md) (swap `--gpus 0` as needed):
+All training recipes run through `./experiments/run.sh` and [configs/templates/](../configs/templates/README.md) (swap `--gpus 0` as needed):
 
 ```bash
 # 3a. 7-seed compact scratch models (MLM, AR, S2S; seeds 42–48, heavy-only no-partner)
-./scripts/run.sh run multiseed --config configs/mlm/scratch.json --seeds 42,43,44,45,46,47,48 --gpus 0 --output results/runs/paper_mlm_7s
-./scripts/run.sh run multiseed --config configs/ar/scratch.json --seeds 42,43,44,45,46,47,48 --gpus 0 --output results/runs/paper_ar_7s
-./scripts/run.sh run multiseed --config configs/s2s/scratch.json --seeds 42,43,44,45,46,47,48 --gpus 0 --output results/runs/paper_s2s_7s
+./experiments/run.sh run multiseed --config configs/mlm/scratch.json --seeds 42,43,44,45,46,47,48 --gpus 0 --output results/runs/paper_mlm_7s
+./experiments/run.sh run multiseed --config configs/ar/scratch.json --seeds 42,43,44,45,46,47,48 --gpus 0 --output results/runs/paper_ar_7s
+./experiments/run.sh run multiseed --config configs/s2s/scratch.json --seeds 42,43,44,45,46,47,48 --gpus 0 --output results/runs/paper_s2s_7s
 
 # 3b. Pretrained ESM-2 35M controls (MLM and S2S, seeds 42–43)
-./scripts/run.sh run no_partner_baseline --config configs/mlm/esm2.json --seeds 42,43 --gpus 0 --output results/runs/paper_mlm_esm2
-./scripts/run.sh run no_partner_baseline --config configs/s2s/esm2.json --seeds 42,43 --gpus 0 --output results/runs/paper_s2s_esm2
+./experiments/run.sh run no_partner_baseline --config configs/mlm/esm2.json --seeds 42,43 --gpus 0 --output results/runs/paper_mlm_esm2
+./experiments/run.sh run no_partner_baseline --config configs/s2s/esm2.json --seeds 42,43 --gpus 0 --output results/runs/paper_s2s_esm2
 
 # 3c. IgLM-S fine-tuning vs. same-architecture random-init controls (seeds 42–44)
 #     Pass --set model_type=iglm:/path/to/IgLM-S if IgLM is installed in a separate environment.
 python experiments/tools/iglm.py make-randinit --output results/controls/iglm_s_random_init --seed 0
-./scripts/run.sh run lr_screen --config configs/ar/iglm.json --seeds 42,43,44 --gpus 0 --output results/runs/paper_iglm_s
-./scripts/run.sh run lr_screen --config configs/ar/iglm.json --set model_type=iglm:results/controls/iglm_s_random_init --seeds 42,43,44 --gpus 0 --output results/runs/paper_iglm_s_randinit
+./experiments/run.sh run lr_screen --config configs/ar/iglm.json --seeds 42,43,44 --gpus 0 --output results/runs/paper_iglm_s
+./experiments/run.sh run lr_screen --config configs/ar/iglm.json --set model_type=iglm:results/controls/iglm_s_random_init --seeds 42,43,44 --gpus 0 --output results/runs/paper_iglm_s_randinit
 
 # 3d. Partner-chain context-dropout ablations (d=0.0 vs d=0.5, evaluated with & without partner)
-./scripts/run.sh run dropout_ablation --config configs/mlm/scratch.json --seeds 42,43 --gpus 0 --output results/runs/paper_dropout_mlm
-./scripts/run.sh run dropout_ablation --config configs/ar/scratch.json --seeds 42,43 --gpus 0 --output results/runs/paper_dropout_ar
-./scripts/run.sh run dropout_ablation --config configs/s2s/scratch.json --seeds 42,43 --gpus 0 --output results/runs/paper_dropout_s2s
-./scripts/run.sh run dropout_ablation --config configs/s2s/esm2.json --seeds 42,43,44,45 --gpus 0 --output results/runs/paper_dropout_s2s_esm2
+./experiments/run.sh run dropout_ablation --config configs/mlm/scratch.json --seeds 42,43 --gpus 0 --output results/runs/paper_dropout_mlm
+./experiments/run.sh run dropout_ablation --config configs/ar/scratch.json --seeds 42,43 --gpus 0 --output results/runs/paper_dropout_ar
+./experiments/run.sh run dropout_ablation --config configs/s2s/scratch.json --seeds 42,43 --gpus 0 --output results/runs/paper_dropout_s2s
+./experiments/run.sh run dropout_ablation --config configs/s2s/esm2.json --seeds 42,43,44,45 --gpus 0 --output results/runs/paper_dropout_s2s_esm2
 
 # 3e. Capacity scan (M / L / XL, seeds 42–43; S2S auto-splits even layer counts into enc+dec)
-./scripts/run.sh run capacity_scan --config configs/mlm/scratch.json --seeds 42,43 --gpus 0 --output results/runs/paper_cap_mlm
-./scripts/run.sh run capacity_scan --config configs/ar/scratch.json --seeds 42,43 --gpus 0 --output results/runs/paper_cap_ar
-./scripts/run.sh run capacity_scan --config configs/s2s/scratch.json --seeds 42,43 --gpus 0 --output results/runs/paper_cap_s2s
+./experiments/run.sh run capacity_scan --config configs/mlm/scratch.json --seeds 42,43 --gpus 0 --output results/runs/paper_cap_mlm
+./experiments/run.sh run capacity_scan --config configs/ar/scratch.json --seeds 42,43 --gpus 0 --output results/runs/paper_cap_ar
+./experiments/run.sh run capacity_scan --config configs/s2s/scratch.json --seeds 42,43 --gpus 0 --output results/runs/paper_cap_s2s
 ```
 
 ---

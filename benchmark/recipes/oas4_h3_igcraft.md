@@ -35,7 +35,7 @@ RECIPE=benchmark/recipes/oas4_h3_igcraft.json
 config and region table, and both environments.
 
 ```bash
-./scripts/run.sh benchmark plan --recipe $RECIPE --stage full --external-python igcraft=$IGC
+./experiments/run.sh benchmark plan --recipe $RECIPE --stage full --external-python igcraft=$IGC
 ```
 
 **2. Information-budget test (GPU).** Runs the real adapter on the manifest, again as a determinism control, and on a
@@ -58,7 +58,7 @@ CUDA_VISIBLE_DEVICES=0 $CDR benchmark/blind_check.py \
 **3. Smoke batch (5 frameworks x 5 attempts).** Checks the compile path, memory, validity and runtime on the GPU.
 
 ```bash
-./scripts/run.sh benchmark smoke --recipe $RECIPE --external-python igcraft=$IGC --gpu 0 \
+./experiments/run.sh benchmark smoke --recipe $RECIPE --external-python igcraft=$IGC --gpu 0 \
   --output results/benchmark/oas4_h3_igcraft_smoke_20261009
 ```
 
@@ -71,20 +71,20 @@ and use that. If you see `generation_exception ... out of memory`, lower `batch_
 **4. Full batch (150 x 20 = 3,000 attempts).**
 
 ```bash
-./scripts/run.sh benchmark run --recipe $RECIPE --external-python igcraft=$IGC --gpu 0 \
+./experiments/run.sh benchmark run --recipe $RECIPE --external-python igcraft=$IGC --gpu 0 \
   --output results/benchmark/oas4_h3_igcraft_20261009
-./scripts/run.sh benchmark status results/benchmark/oas4_h3_igcraft_20261009
+./experiments/run.sh benchmark status results/benchmark/oas4_h3_igcraft_20261009
 ```
 
-Interrupted? `./scripts/run.sh benchmark resume results/benchmark/oas4_h3_igcraft_20261009 --gpu 0` continues from the
+Interrupted? `./experiments/run.sh benchmark resume results/benchmark/oas4_h3_igcraft_20261009 --gpu 0` continues from the
 saved frameworks and refuses if the model, sampling, source or environment changed. The batch scores its candidates
 with the shared judge at the end, in the main environment, offline.
 
 **5. Merge into the eight-arm comparison and run the wider paired analysis (CPU).**
 
 ```bash
-./scripts/run.sh benchmark extend plan --added results/benchmark/oas4_h3_igcraft_20261009
-./scripts/run.sh benchmark extend run  --added results/benchmark/oas4_h3_igcraft_20261009
+./experiments/run.sh benchmark extend plan --added results/benchmark/oas4_h3_igcraft_20261009
+./experiments/run.sh benchmark extend run  --added results/benchmark/oas4_h3_igcraft_20261009
 ```
 
 This verifies the follow-up batch's sealed hashes, merges only if the manifest, judge revision and scoring policy

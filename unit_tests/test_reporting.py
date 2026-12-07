@@ -343,7 +343,7 @@ class BatchContextPairingTests(unittest.TestCase):
 #   * the ranking direction must follow the metric. Perplexity is lower-is-better and recovery is
 #     higher-is-better, and a sweep that silently ranks perplexity backwards would nominate the worst
 #     setting as the winner while looking entirely normal.
-#   * reporting must never fail the thing it reports on. ``scripts/run.sh``
+#   * reporting must never fail the thing it reports on. ``experiments/run.sh``
 #     call these after the GPU work is finished, so a batch that cannot be parsed has to degrade to a
 #     warning rather than an exception.
 # ====================================================================================================
@@ -507,7 +507,7 @@ class CheckpointAndValidityTests(unittest.TestCase):
 
 
 class ReportingNeverFailsTheRunTests(unittest.TestCase):
-    """scripts/run.sh calls these after the GPU work has already succeeded."""
+    """experiments/run.sh calls these after the GPU work has already succeeded."""
 
     def test_summarize_returns_none_when_there_is_no_runs_tsv(self):
         with tempfile.TemporaryDirectory() as tmp:

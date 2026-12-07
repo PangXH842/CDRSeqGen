@@ -10,7 +10,7 @@ Existing eight-arm results are unchanged and need no completion rerun.
 ## Inspect completed results
 
 ```bash
-./scripts/run.sh benchmark leakage status results/benchmark/oas4_h3_leakage_20261008
+./experiments/run.sh benchmark leakage status results/benchmark/oas4_h3_leakage_20261008
 python results/reviews/20261008-leakage-audit.py
 ```
 
@@ -22,10 +22,10 @@ names**, since these existing outputs are preserved and fresh runs refuse reuse.
 ```bash
 cd /path/to/CDRSeqGen
 conda activate cdrprj
-./scripts/run.sh benchmark leakage plan
-./scripts/run.sh benchmark leakage smoke \
+./experiments/run.sh benchmark leakage plan
+./experiments/run.sh benchmark leakage smoke \
   --output results/benchmark/oas4_h3_leakage_smoke_20261008
-./scripts/run.sh benchmark leakage run \
+./experiments/run.sh benchmark leakage run \
   --output results/benchmark/oas4_h3_leakage_20261008
 ```
 
@@ -40,8 +40,8 @@ write a given output directory. New runs refuse an existing output directory.
 If interrupted, use the existing directory:
 
 ```bash
-./scripts/run.sh benchmark leakage status results/benchmark/oas4_h3_leakage_20261008
-./scripts/run.sh benchmark leakage resume results/benchmark/oas4_h3_leakage_20261008
+./experiments/run.sh benchmark leakage status results/benchmark/oas4_h3_leakage_20261008
+./experiments/run.sh benchmark leakage resume results/benchmark/oas4_h3_leakage_20261008
 ```
 
 Chunks contain 256 query records. Sealed chunks are verified and reused; an

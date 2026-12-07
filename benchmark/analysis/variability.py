@@ -18,8 +18,8 @@ The 9-12 October queue trained further seeds, retrained seed 42, scanned model s
 Every input is hash-checked and frozen, and inputs are only read. Contrasts here are supporting analyses
 on the validation split, chosen after the data were seen; none is confirmatory.
 
-  scripts/run.sh benchmark variability plan
-  scripts/run.sh benchmark variability run [--references results/benchmark/oas4_h3_retrieval_20261012]
+  experiments/run.sh benchmark variability plan
+  experiments/run.sh benchmark variability run [--references results/benchmark/oas4_h3_retrieval_20261012]
 """
 from __future__ import annotations
 

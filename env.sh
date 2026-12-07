@@ -64,4 +64,4 @@ for ENV_NAME in "${ENVS[@]}"; do
     conda run --no-capture-output -n "$ENV_NAME" python -m pip install -r "$REQ_DIR/$ENV_NAME.txt"
     conda run --no-capture-output -n "$ENV_NAME" python -m pip check
 done
-echo "Setup complete. Run: bash $ROOT/scripts/verify_env.sh $TARGET"
+echo "Setup complete. Run: bash $ROOT/requirements/verify_env.sh $TARGET"

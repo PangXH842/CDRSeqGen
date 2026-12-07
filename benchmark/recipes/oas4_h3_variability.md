@@ -1,7 +1,7 @@
 # OAS4 length-free validation: seeds, determinism, capacity and sampling sensitivity
 
 **Prepared 12 October 2026; CPU only, from the saved batches of the 9-12 October queue.** Run it with
-`./scripts/run.sh benchmark variability run`, adding `--references results/benchmark/<retrieval batch>` once the retrieval
+`./experiments/run.sh benchmark variability run`, adding `--references results/benchmark/<retrieval batch>` once the retrieval
 reference arms exist. It reads sealed inputs, writes a new directory and modifies nothing.
 
 The queue trained seeds 44-48 for each method, retrained seed 42 twice with an identical config, scanned model size, and

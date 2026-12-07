@@ -26,7 +26,6 @@ class ExperimentRunnerTests(unittest.TestCase):
         self.workspace = Path(temp.name)
         shutil.copytree(ROOT / 'configs', self.workspace / 'configs')
         shutil.copytree(ROOT / 'experiments', self.workspace / 'experiments', ignore=shutil.ignore_patterns('__pycache__'))
-        shutil.copytree(ROOT / 'scripts', self.workspace / 'scripts')
         self.corpus = self.workspace / 'alternate corpus.json'
         # Entries carry both chains: a corpus with a null chain is a real case (unpaired OAS),
         # and validate_datasets now refuses partner context a corpus cannot supply.
@@ -100,7 +99,7 @@ os.execv(sys.executable, [sys.executable, *args])
             self.env.pop(key, None)
 
     def invoke(self, *args, script='run.sh', **overrides):
-        return subprocess.run(['bash', str(self.workspace / 'scripts' / script), *args],
+        return subprocess.run(['bash', str(self.workspace / 'experiments' / script), *args],
                               cwd=self.workspace.parent, env=dict(self.env, **overrides),
                               capture_output=True, text=True, timeout=30)
 
@@ -488,7 +487,7 @@ os.execv(sys.executable, [sys.executable, *args])
     def test_interrupt_stops_active_training_and_does_not_launch_remaining_trials(self):
         with tempfile.TemporaryFile(mode='w+') as log:
             process = subprocess.Popen(
-                ['bash', str(self.workspace / 'scripts/run.sh'), '0', 'compare'],
+                ['bash', str(self.workspace / 'experiments/run.sh'), '0', 'compare'],
                 cwd=self.workspace.parent, env=dict(self.env, CDR_TEST_SLOW='1'),
                 stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
             try:

@@ -4,7 +4,7 @@
   <gpus> [suite ...] | <gpus> sweep ... | <gpus> spec FILE    the legacy forms (was python -m cdrseqgen.experiments)
   benchmark [followup|variability|extend|leakage] ...          forwarded to the benchmark tools
 
-The first argument picks the interface, as the launcher always did. scripts/run.sh selects the environment and
+The first argument picks the interface, as the launcher always did. experiments/run.sh selects the environment and
 calls this module; it is the only entry point for experiments.
 """
 from __future__ import annotations
@@ -169,7 +169,7 @@ def benchmark_main(arguments):
 
 
 def main(argv=None):
-    """Choose the interface from the first argument, exactly as scripts/run.sh does."""
+    """Choose the interface from the first argument, exactly as experiments/run.sh does."""
     arguments = list(sys.argv[1:] if argv is None else argv)
     os.chdir(ROOT)
     if arguments[:1] == ['benchmark']:

@@ -22,7 +22,7 @@ configs/
 └── templates/                    # Parameterized multi-trial experiment archetypes
 ```
 
-All base configs default to heavy-only CDR-H3 on `data/processed/processed_oas_multi.json` (except `mlm/sabdab_antigen.json`). Vary target loop, partner context, or hyperparameters directly on the CLI (or via `--set` in `scripts/run.sh`):
+All base configs default to heavy-only CDR-H3 on `data/processed/processed_oas_multi.json` (except `mlm/sabdab_antigen.json`). Vary target loop, partner context, or hyperparameters directly on the CLI (or via `--set` in `experiments/run.sh`):
 
 ```bash
 # Single training runs (from repository root)
@@ -31,10 +31,10 @@ python train.py configs/ar/scratch.json --target_region h1 --include_partner_cha
 python train.py configs/s2s/esm2.json
 
 # Multi-trial experiments, suites, and sweeps
-./scripts/run.sh list
-./scripts/run.sh plan compare
-./scripts/run.sh plan no_partner_baseline --config configs/mlm/esm2.json --seeds 42,43
-./scripts/run.sh plan sweep:lr --config configs/s2s/scratch.json
+./experiments/run.sh list
+./experiments/run.sh plan compare
+./experiments/run.sh plan no_partner_baseline --config configs/mlm/esm2.json --seeds 42,43
+./experiments/run.sh plan sweep:lr --config configs/s2s/scratch.json
 ```
 
 Config and data paths inside JSON files resolve relative to the repository root. See the [experiment templates guide](templates/README.md) and [paper reproduction guide](../docs/REPRODUCE.md) for full multi-trial commands and protocols.

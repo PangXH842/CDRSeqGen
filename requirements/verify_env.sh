@@ -8,8 +8,8 @@ if [[ $# -gt 0 ]]; then shift; fi
 case "$TARGET" in
     all) ENVS=(cdrprj iglm) ;;
     cdrprj|iglm) ENVS=("$TARGET") ;;
-    -h|--help) echo "Usage: bash scripts/verify_env.sh [all|cdrprj|iglm] [--cpu]"; exit 0 ;;
-    *) echo "Usage: bash scripts/verify_env.sh [all|cdrprj|iglm] [--cpu]" >&2; exit 2 ;;
+    -h|--help) echo "Usage: bash requirements/verify_env.sh [all|cdrprj|iglm] [--cpu]"; exit 0 ;;
+    *) echo "Usage: bash requirements/verify_env.sh [all|cdrprj|iglm] [--cpu]" >&2; exit 2 ;;
 esac
 if [[ $# -gt 1 || ( $# -eq 1 && "$1" != --cpu ) ]]; then
     echo "Only --cpu is accepted after the environment name." >&2
@@ -17,6 +17,6 @@ if [[ $# -gt 1 || ( $# -eq 1 && "$1" != --cpu ) ]]; then
 fi
 for ENV_NAME in "${ENVS[@]}"; do
     conda run --no-capture-output -n "$ENV_NAME" python -m pip check
-    conda run --no-capture-output -n "$ENV_NAME" python scripts/check_environment.py "$ENV_NAME" "$@"
+    conda run --no-capture-output -n "$ENV_NAME" python requirements/check_environment.py "$ENV_NAME" "$@"
 done
 echo "All requested environment checks passed."

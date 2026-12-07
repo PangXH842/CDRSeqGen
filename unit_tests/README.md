@@ -5,11 +5,11 @@ The suite protects behavior that could silently change an experiment or waste a 
 From the repository root:
 
 ```bash
-./scripts/unit_tests.sh                       # complete suite
-./scripts/unit_tests.sh test_models  # model builders, backbone registries, flags, and real CPU update/save/reload
-./scripts/unit_tests.sh test_s2s            # S2S model and sampling, real tiny ESM/BERT encoder + decoder contracts
-./scripts/unit_tests.sh test_runner           # suite/sweep plans, execution, failures, and resume
-./scripts/unit_tests.sh 'test_*length*'        # length policies and evaluation
+./unit_tests/run.sh                       # complete suite
+./unit_tests/run.sh test_models  # model builders, backbone registries, flags, and real CPU update/save/reload
+./unit_tests/run.sh test_s2s            # S2S model and sampling, real tiny ESM/BERT encoder + decoder contracts
+./unit_tests/run.sh test_runner           # suite/sweep plans, execution, failures, and resume
+./unit_tests/run.sh 'test_*length*'        # length policies and evaluation
 ```
 
 Each `test_<topic>.py` groups what used to be several files. A banner comment at the head of every section names the original file and keeps its docstring; helper names that two files used differently carry their original file's name as a prefix.

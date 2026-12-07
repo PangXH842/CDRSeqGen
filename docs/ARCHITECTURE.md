@@ -9,9 +9,9 @@ code-review records are kept locally; reviewed source remains open to further re
 
 ## 🏗️ Repository Structure
 
-`experiments/` holds the experiment planner, executor, status/resume engine, and IgLM tools, `cdrseqgen/` holds
-training and evaluation logic, `configs/` holds canonical per-backbone configs and multi-trial templates, and
-`scripts/` holds the thin shell launchers. Every experiment command follows `run.sh → python -m experiments → train.py`:
+`experiments/` holds the experiment launcher (`run.sh`), planner, executor, status/resume engine, and IgLM tools,
+`cdrseqgen/` holds training and evaluation logic, and `configs/` holds canonical per-backbone configs and multi-trial
+templates. Every experiment command follows `experiments/run.sh → python -m experiments → train.py`:
 named commands and legacy GPU-first commands share one planner/executor. Canonical per-backbone configs live in
 `configs/{mlm,ar,s2s}/`, parameterized multi-trial templates in `configs/templates/`, and resolved plans and outputs in
 `results/runs/`.
@@ -55,7 +55,7 @@ CDRSeqGen/
 │   ├── experiments/            # Named multi-arm specs, protocols and shared bases/
 │   └── README.md               # Config selection and naming guide
 ├── cdrseqgen/                  # Library package — grouped by concern (entrypoints stay at root)
-│   ├── experiments.py          # Suite/sweep/spec planner and executor; called by scripts/run.sh
+│   ├── experiments.py          # Suite/sweep/spec planner and executor; called by experiments/run.sh
 │   ├── artifacts.py            # Shared names for persisted run artifacts and legacy aliases
 │   ├── datasets/               # Dataset/preprocessing code; data files live in data/
 │   │   ├── dataset_common.py   # Method-NEUTRAL: tokenizers, framework/target split, context
@@ -192,7 +192,8 @@ CDRSeqGen/
 │   ├── recipes/                # Matched protocols and held-out benchmark recipes
 │   ├── notes/                  # External baseline coverage and pretraining-overlap claim boundaries
 │   └── README.md               # Benchmark architecture, commands and protocol summary
-├── experiments/                # Configure and run experiments: python -m experiments (see its README)
+├── experiments/                # Configure and run experiments: ./experiments/run.sh / python -m experiments
+│   ├── run.sh                  # Launcher: selects the environment, then python -m experiments
 │   ├── __main__.py             # One CLI: named commands, legacy <gpus> commands, `benchmark` forwarding
 │   ├── core.py                 # Fingerprints, source identity, completion checks, batch status
 │   ├── spec.py                 # Suites, sweep presets and spec files -> trials; the corpus gate
@@ -211,21 +212,21 @@ CDRSeqGen/
 │   ├── benchmark/              #   inference + judge scoring — <benchmark_id>/{generations,scores}/
 │   └── figures/                #   seconds, disposable — hand-picked charts for the README and
 │                               #   ad-hoc cross-batch comparisons, which belong to no one batch
-├── unit_tests/                 # CPU unit/integration tests — no downloads or research data (./scripts/unit_tests.sh).
+├── unit_tests/                 # CPU unit/integration tests — no downloads or research data (./unit_tests/run.sh).
+│   ├── run.sh                  # Unit test runner (sets PYTHONPATH; no GPU or data needed)
 │   └── test_*.py               #   Named to keep "test" free for the train/validation/test split.
 ├── showcase/                   # Curated frameworks for generate.py — a hand-designed probe set,
 │   └── {h1,h3,h3_lc,l3_hc,h3_ag}.json # from VALIDATION, so repeated inspection is free
+├── requirements/               # Pinned Conda/pip profiles + environment verifier
+│   ├── cdrprj.txt / iglm.txt
+│   ├── verify_env.sh           # Environment + GPU + plotting verification wrapper
+│   └── check_environment.py    # Python environment verifier
 ├── docs/                       # User/developer guides (REPRODUCE, ENVIRONMENT, WORKFLOW, ARCHITECTURE, MODELS, ARGUMENTS)
 │   └── assets/CDRSeqGen260814.drawio.png
 ├── train.py                    # Entrypoint — dispatches to mlm, ar, or s2s
 ├── generate.py                 # Entrypoint — candidate generation on supplied frameworks
 ├── evaluate.py                 # Entrypoint — held-out generative evaluation (+ --judge)
 ├── fit_mlm_length.py           # Add MLM length artifacts to an older checkpoint
-├── scripts/
-│   ├── run.sh                  # Launcher: selects the environment, then python -m experiments
-│   ├── unit_tests.sh           # Unit test runner (sets PYTHONPATH; no GPU or data needed)
-│   ├── verify_env.sh           # Environment + GPU + plotting verification wrapper
-│   └── check_environment.py    # Python environment verifier
 ├── env.sh                      # Fresh Conda environment installer from requirements/*.txt
 ├── pyproject.toml              # Package metadata (cdrseqgen, benchmark, experiments)
 ├── CITATION.cff                # Citation metadata

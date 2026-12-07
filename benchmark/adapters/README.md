@@ -92,7 +92,7 @@ unfinished run. Then run `blind_check.py` on a length-free manifest (it executes
    digest that is not its pin stops the plan before any model runs.
 
 To put the new arm beside a finished comparison, run its recipe as a batch of its own (externals, no `arms`), then
-`scripts/run.sh benchmark extend run --added BATCH`: it merges the scores only if the manifest, judge revision and
+`experiments/run.sh benchmark extend run --added BATCH`: it merges the scores only if the manifest, judge revision and
 scoring policy match, runs the paired intervals over `planned_pairs(labels, externals=..., references=...)`, and
 extends the capacity table, leaving the base batch untouched. The base may be an earlier extension, so they chain.
 `--reference LABEL` makes an added arm a parameter-free reference pool compared with every system, and `--exclude LABEL`

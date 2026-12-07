@@ -45,7 +45,7 @@ python -m cdrseqgen.datasets.preprocess.oas_paired \
     --split cluster --test_size 0.1 --validation_size 0.1 --seed 42
 ```
 
-**Several GPUs**: `./scripts/run.sh 2,5,6 mlm_heavy ar_heavy` shards the round's runs across them round-robin,
+**Several GPUs**: `./experiments/run.sh 2,5,6 mlm_heavy ar_heavy` shards the round's runs across them round-robin,
 one process per device. The runs in a batch are independent, so that is where the parallelism lives
 — there is no DDP inside a single training. They share one batch folder, so the tables and
 dashboards at the end cover the whole round. Each trial writes `<batch>/logs/<config>_<id>.log`;
@@ -53,7 +53,7 @@ multiple GPUs print status lines without interleaving training output. Sweeps us
 scratch runs first and ESM-2 runs after, so striding hands each device a mix rather than giving one
 of them the whole slow tail. A single GPU behaves exactly as before, streaming to the terminal.
 
-**Run a suite against a second corpus** with `DATA_PATH=<processed.json> ./scripts/run.sh <gpu>
+**Run a suite against a second corpus** with `DATA_PATH=<processed.json> ./experiments/run.sh <gpu>
 <suite>`, the same override sweep mode takes — no duplicate configs. The run name picks up that
 corpus's `dataset_tag`, so `processed_oas_multi.json` produces `h3_OAS4_ar_scratch` and can never be
 confused in a batch table with a single-donor `h3_OAS_ar_scratch`. Add a `DATASET_TAGS` entry
@@ -154,18 +154,18 @@ CUDA_VISIBLE_DEVICES=0 python train.py configs/ar/scratch.json    # autoregressi
 `generate.py` also dispatches through the method registry. AR/S2S use length-free probe cases;
 existing showcase cases that explicitly request `target_length` need a compatible fixture.
 
-**One experiment interface:** [scripts/run.sh](../scripts/run.sh) selects the project
+**One experiment interface:** [experiments/run.sh](../experiments/run.sh) selects the project
 environment and starts [python -m experiments](../experiments/__main__.py). The
 [planner/executor](../experiments/README.md) owns dataset validation,
 GPU scheduling, artifact checks, frozen plans and reports. Start with the
 [experiment guide](../configs/templates/README.md) for recipe names and shared settings:
 
 ```bash
-./scripts/run.sh list
-./scripts/run.sh plan no_partner_baseline --gpus 0
-./scripts/run.sh run no_partner_baseline --gpus 0
-./scripts/run.sh status results/runs/<batch>
-./scripts/run.sh resume results/runs/<batch> --gpus 0
+./experiments/run.sh list
+./experiments/run.sh plan no_partner_baseline --gpus 0
+./experiments/run.sh run no_partner_baseline --gpus 0
+./experiments/run.sh status results/runs/<batch>
+./experiments/run.sh resume results/runs/<batch> --gpus 0
 ```
 
 Named commands take execution choices as flags: `--gpus`, `--output` for a new
@@ -177,9 +177,9 @@ config and the corpus/source identity. The no-argument launcher displays help.
 GPU-first commands remain compatible:
 
 ```bash
-./scripts/run.sh 0 compare
-./scripts/run.sh 0,1 sweep lr configs/s2s/scratch.json
-DRY_RUN=1 ./scripts/run.sh 0 compare                  # inspect merged configs; write nothing
+./experiments/run.sh 0 compare
+./experiments/run.sh 0,1 sweep lr configs/s2s/scratch.json
+DRY_RUN=1 ./experiments/run.sh 0 compare                  # inspect merged configs; write nothing
 ```
 
 Both modes share dataset validation, GPU sharding, per-trial logs, completion checks, and resume.
@@ -218,8 +218,8 @@ filename identity. The test split remains unused during this screen.
 under `configs/templates/` instead of adding a permanent suite or another shell script:
 
 ```bash
-./scripts/run.sh plan igbert_diagnostic --gpus 0
-./scripts/run.sh run igbert_diagnostic --gpus 0,1,2
+./experiments/run.sh plan igbert_diagnostic --gpus 0
+./experiments/run.sh run igbert_diagnostic --gpus 0,1,2
 ```
 
 A spec contains `name`, an optional shared `base_config`, optional shared `overrides`, and a
@@ -237,29 +237,29 @@ completion checks, and batch reporting use the existing suite executor. The date
 can be archived after diagnosis without changing the runner; its monitoring and scheduler-preserving
 stop options remain reusable.
 
-**Run an Automated Experiment Suite:** [`scripts/run.sh`](../scripts/run.sh) takes a GPU id and one or more suite names, skips to the next config if one fails, and writes the round's tables and dashboards into the batch folder when it finishes (Step 3).
+**Run an Automated Experiment Suite:** [`experiments/run.sh`](../experiments/run.sh) takes a GPU id and one or more suite names, skips to the next config if one fails, and writes the round's tables and dashboards into the batch folder when it finishes (Step 3).
 ```bash
-# One runner, suites chosen (and combined) by arg:  ./scripts/run.sh <gpu> [suite ...]
+# One runner, suites chosen (and combined) by arg:  ./experiments/run.sh <gpu> [suite ...]
 # Every suite names its METHOD first, then what varies within it.
-./scripts/run.sh 4                     # default "all": mlm_heavy + mlm_antigen + mlm_light (36)
-./scripts/run.sh 4 mlm_heavy           # masked OAS heavy, scratch+ESM-2 (h1/h2/h3)         (12)
-./scripts/run.sh 4 mlm_antigen         # masked SAbDab2 antigen matrix (_ag / _ag_lconly)   (12)
-./scripts/run.sh 4 mlm_light           # masked OAS light (l1/l2/l3, heavy-chain context)   (12)
-./scripts/run.sh 4 mlm_heavy mlm_light # combine suites — deduped, run in order             (24)
+./experiments/run.sh 4                     # default "all": mlm_heavy + mlm_antigen + mlm_light (36)
+./experiments/run.sh 4 mlm_heavy           # masked OAS heavy, scratch+ESM-2 (h1/h2/h3)         (12)
+./experiments/run.sh 4 mlm_antigen         # masked SAbDab2 antigen matrix (_ag / _ag_lconly)   (12)
+./experiments/run.sh 4 mlm_light           # masked OAS light (l1/l2/l3, heavy-chain context)   (12)
+./experiments/run.sh 4 mlm_heavy mlm_light # combine suites — deduped, run in order             (24)
 
 # Autoregressive, and the paired comparison
-./scripts/run.sh 4 ar_heavy            # causal OAS heavy (h1/h2/h3), base + _lc              (6)
-./scripts/run.sh 4 s2s_heavy           # scratch encoder-decoder H3, base + partner          (2)
-./scripts/run.sh 4 s2s_esm2            # ESM-2 encoder + new decoder, H3 base + partner       (2)
-./scripts/run.sh 4 s2s_igbert          # IgBert encoder + new decoder, same two contexts      (2)
-./scripts/run.sh 4 s2s_protbert        # ProtBert encoder + new decoder, same two contexts    (2)
-./scripts/run.sh 4 s2s_plm             # all three pretrained encoder families               (6)
-./scripts/run.sh 4 compare             # MLM/AR/S2S H3, each base + partner                   (6)
+./experiments/run.sh 4 ar_heavy            # causal OAS heavy (h1/h2/h3), base + _lc              (6)
+./experiments/run.sh 4 s2s_heavy           # scratch encoder-decoder H3, base + partner          (2)
+./experiments/run.sh 4 s2s_esm2            # ESM-2 encoder + new decoder, H3 base + partner       (2)
+./experiments/run.sh 4 s2s_igbert          # IgBert encoder + new decoder, same two contexts      (2)
+./experiments/run.sh 4 s2s_protbert        # ProtBert encoder + new decoder, same two contexts    (2)
+./experiments/run.sh 4 s2s_plm             # all three pretrained encoder families               (6)
+./experiments/run.sh 4 compare             # MLM/AR/S2S H3, each base + partner                   (6)
 
 # Antibody/protein-BERT PLM backbones on OAS heavy (first run downloads a ~1.6GB model each)
-./scripts/run.sh 4 mlm_igbert          # IgBert (antibody-specific)                          (6)
-./scripts/run.sh 4 mlm_protbert        # ProtBert (general-protein baseline)                 (6)
-./scripts/run.sh 4 mlm_plm             # both (mlm_igbert + mlm_protbert)                   (12)
+./experiments/run.sh 4 mlm_igbert          # IgBert (antibody-specific)                          (6)
+./experiments/run.sh 4 mlm_protbert        # ProtBert (general-protein baseline)                 (6)
+./experiments/run.sh 4 mlm_plm             # both (mlm_igbert + mlm_protbert)                   (12)
 ```
 
 **S2S pretrained encoders.** Start with `s2s_esm2`. The configs under
@@ -276,13 +276,13 @@ not fitted hyperparameters. The generation protocol matches the H3 comparison: 1
 20 candidates, top_p 0.9, seed 42, IgBert judge, and EOS-selected length.
 
 ```bash
-DRY_RUN=1 ./scripts/run.sh 0 s2s_esm2       # review two runs without loading weights
-./scripts/run.sh 0 s2s_esm2                # fine-tune ESM-2 + train the decoder
-FREEZE_ENCODER=true ./scripts/run.sh 0 s2s_esm2  # fixed encoder features; train projection/decoder
-ENCODER_INIT=random ./scripts/run.sh 0 s2s_esm2  # same architecture with a random encoder
+DRY_RUN=1 ./experiments/run.sh 0 s2s_esm2       # review two runs without loading weights
+./experiments/run.sh 0 s2s_esm2                # fine-tune ESM-2 + train the decoder
+FREEZE_ENCODER=true ./experiments/run.sh 0 s2s_esm2  # fixed encoder features; train projection/decoder
+ENCODER_INIT=random ./experiments/run.sh 0 s2s_esm2  # same architecture with a random encoder
 
 # Both controls work in sweep mode too. Keep each setting in its own experiment directory.
-LRS="1e-5 3e-5 1e-4" EPOCH_LIST="10" ./scripts/run.sh 0 sweep lr configs/s2s/esm2.json
+LRS="1e-5 3e-5 1e-4" EPOCH_LIST="10" ./experiments/run.sh 0 sweep lr configs/s2s/esm2.json
 # The corresponding config/CLI fields are encoder_init and freeze_encoder:
 CUDA_VISIBLE_DEVICES=0 python train.py configs/s2s/esm2.json --freeze_encoder true
 ```
@@ -322,7 +322,7 @@ addresses any run in that round:
 
 ```text
 results/runs/
-├── 20260720_191138_all/                ← one ./scripts/run.sh round, tagged with its suites
+├── 20260720_191138_all/                ← one ./experiments/run.sh round, tagged with its suites
 │   ├── h1_OAS_scratch/
 │   ├── h3_OAS_LC_scratch/
 │   ├── batch_tables.md                 ← the round's own report, written when it finishes
@@ -335,7 +335,7 @@ results/runs/
 │   ├── plan.json  runs.tsv  summary.tsv ← the records you read
 │   ├── figures/                        ← objective_comparison.png
 │   └── logs/                           ← one stdout/stderr capture per trial
-├── 20260903_113933_ar/                 ← ./scripts/run.sh 3 ar  (suites join with _: _oas_lcdr)
+├── 20260903_113933_ar/                 ← ./experiments/run.sh 3 ar  (suites join with _: _oas_lcdr)
 └── latest -> 20260720_193002/          ← newest batch; generate.py uses latest/<config>
 ```
 
@@ -443,12 +443,12 @@ points collapse to **9** trials.
 > For a deliberate determinism control, use separate experiment folders and label it as such.
 
 ```bash
-./scripts/run.sh 4 sweep h3               # h3 preset
-./scripts/run.sh 4 sweep pilot
-SEEDS="42 43 44" LRS="3e-4 1e-3" ./scripts/run.sh 4 sweep h3
-EXPERIMENT_DIR=results/runs/my_sweep ./scripts/run.sh 4 sweep h3  # exact-plan resume
-./scripts/run.sh 4 sweep loss
-DRY_RUN=1 ./scripts/run.sh 4 sweep loss  # print merged trial configs, train nothing
+./experiments/run.sh 4 sweep h3               # h3 preset
+./experiments/run.sh 4 sweep pilot
+SEEDS="42 43 44" LRS="3e-4 1e-3" ./experiments/run.sh 4 sweep h3
+EXPERIMENT_DIR=results/runs/my_sweep ./experiments/run.sh 4 sweep h3  # exact-plan resume
+./experiments/run.sh 4 sweep loss
+DRY_RUN=1 ./experiments/run.sh 4 sweep loss  # print merged trial configs, train nothing
 ```
 
 Every dimension (`LRS`, `WARMUPS`, `WEIGHT_DECAYS`, `EPOCH_LIST`, `SEEDS`, `HIDDEN_SIZES`,
@@ -462,7 +462,7 @@ sweep. The `loss` preset uses 100×10.
 
 **Sweeping a causal config** needs a free-running `RANK_METRIC`. Sweep mode is already
 method-neutral — it passes the base config to `train.py`, which dispatches on the config's `method`
-key, so `./scripts/run.sh <gpu> sweep <preset> configs/ar/scratch.json` runs unmodified. But the
+key, so `./experiments/run.sh <gpu> sweep <preset> configs/ar/scratch.json` runs unmodified. But the
 defaults (`core`, and `SELECT_METRIC=core_accuracy`) are **teacher-forced**, and for a causal model
 teacher-forcing supplies the true loop prefix: a checkpoint can score 0.400 there while matching the
 native length 8% of the time free-running (2026-09-02). Use `length_match` for exact completed,

@@ -12,13 +12,14 @@ python -m experiments 0,1 compare                 # legacy forms: <gpus> [suite 
 python -m experiments benchmark followup plan     # forwarded to the benchmark tools
 ```
 
-The first argument picks the interface, exactly as `scripts/run.sh` does. Recipe, suite and sweep usage
+The first argument picks the interface, exactly as `experiments/run.sh` does. Recipe, suite and sweep usage
 is described in [configs/templates/README.md](../configs/templates/README.md).
 
 ## Layout
 
 | Path | What it holds |
 |---|---|
+| `run.sh` | Shell launcher: activates `cdrprj` (if present) and runs `python -m experiments "$@"` |
 | `__main__.py` | The entry point: named commands, legacy commands, `benchmark` forwarding |
 | `core.py` | Fingerprints, source identity, completion checks, frozen-plan reading, batch status |
 | `spec.py` | Suites, sweep presets and spec files expanded into trials; the corpus gate |
@@ -33,7 +34,7 @@ configs in `configs/{mlm,ar,s2s}/`, and parameterized multi-trial templates in `
 
 ## Provenance & notes
 
-- `scripts/run.sh` activates the `cdrprj` environment (when present) and runs `python -m experiments "$@"`.
+- `experiments/run.sh` activates the `cdrprj` environment (when present) and runs `python -m experiments "$@"`.
 - `experiments/` is outside `cdrseqgen/`'s `source_identity()` hash (which hashes `.py` files under `cdrseqgen/`),
   so runner maintenance does not invalidate frozen training plans.
 - `unit_tests/` imports from `experiments.core`, `.spec`, `.plan`, and `.recipes`; `test_runner.py` exercises the

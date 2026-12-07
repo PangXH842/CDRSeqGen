@@ -33,9 +33,9 @@ RECIPE=benchmark/recipes/oas4_h3_retrieval.json
 BATCH=results/benchmark/oas4_h3_retrieval_20261012
 BASE=results/benchmark/20261009_183032_oas4_h3_igcraft_20261009_extension
 
-./scripts/run.sh benchmark plan --recipe $RECIPE --stage full
-./scripts/run.sh benchmark run  --recipe $RECIPE --gpu 0 --output $BATCH 2>&1 | tee $BATCH.log
-./scripts/run.sh benchmark status $BATCH
+./experiments/run.sh benchmark plan --recipe $RECIPE --stage full
+./experiments/run.sh benchmark run  --recipe $RECIPE --gpu 0 --output $BATCH 2>&1 | tee $BATCH.log
+./experiments/run.sh benchmark status $BATCH
 ```
 
 Expect `retrieval: 150/150 frameworks; finished=True; returned=3000; invalid=0` for each label. Then the information-budget
@@ -47,8 +47,8 @@ for label in retrieval retrieval_j retrieval_fine; do
     --workdir results/benchmark/blind_checks/$label --plan $BATCH/plan.json --label $label --num-samples 5
 done
 
-./scripts/run.sh benchmark extend plan --base $BASE --added $BATCH --reference retrieval --exclude retrieval_j --exclude retrieval_fine
-./scripts/run.sh benchmark extend run  --base $BASE --added $BATCH --reference retrieval --exclude retrieval_j --exclude retrieval_fine
+./experiments/run.sh benchmark extend plan --base $BASE --added $BATCH --reference retrieval --exclude retrieval_j --exclude retrieval_fine
+./experiments/run.sh benchmark extend run  --base $BASE --added $BATCH --reference retrieval --exclude retrieval_j --exclude retrieval_fine
 ```
 
 The extension prints the 29-row table and writes a new directory; the IgCraft extension it builds on is not modified.

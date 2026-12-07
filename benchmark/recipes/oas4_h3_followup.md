@@ -61,8 +61,8 @@ Run inside your existing `screen` session:
 ```bash
 cd /path/to/CDRSeqGen
 conda activate cdrprj
-./scripts/run.sh benchmark followup plan
-./scripts/run.sh benchmark followup run --gpu 0 \
+./experiments/run.sh benchmark followup plan
+./experiments/run.sh benchmark followup run --gpu 0 \
   --output results/benchmark/oas4_h3_followup_20261008
 ```
 
@@ -70,9 +70,9 @@ The plan reads hashes and metadata without running clustering, sampling, bootstr
 The run executes the stages above. Completion checks and paper imports follow artifact review.
 
 ```bash
-./scripts/run.sh benchmark followup status results/benchmark/oas4_h3_followup_20261008
+./experiments/run.sh benchmark followup status results/benchmark/oas4_h3_followup_20261008
 # If interrupted, preserve the folder and use:
-./scripts/run.sh benchmark followup resume results/benchmark/oas4_h3_followup_20261008 --gpu 0
+./experiments/run.sh benchmark followup resume results/benchmark/oas4_h3_followup_20261008 --gpu 0
 ```
 
 Source, environment, inputs and completed-stage hashes are checked on resume. Keep Python sources
@@ -87,8 +87,8 @@ then uses the four existing smoke arms. It still reconstructs/verifies the full-
 Its intervals are diagnostic and cannot support a performance claim.
 
 ```bash
-./scripts/run.sh benchmark followup plan --stage smoke
-./scripts/run.sh benchmark followup smoke --gpu 0 \
+./experiments/run.sh benchmark followup plan --stage smoke
+./experiments/run.sh benchmark followup smoke --gpu 0 \
   --output results/benchmark/oas4_h3_followup_smoke_20261008
 ```
 
@@ -96,7 +96,7 @@ After a completed smoke, avoid repeating cluster recovery by supplying its verif
 to a new full run (verify the plan with the same `--clusters` argument):
 
 ```bash
-./scripts/run.sh benchmark followup run --gpu 0 \
+./experiments/run.sh benchmark followup run --gpu 0 \
   --clusters results/benchmark/oas4_h3_followup_smoke_20261008/clusters.json \
   --output results/benchmark/oas4_h3_followup_20261008
 ```
