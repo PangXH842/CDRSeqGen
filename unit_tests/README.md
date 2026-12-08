@@ -39,26 +39,25 @@ Use the project Python environment (`conda activate cdrprj` if needed). No GPU, 
 | Model weights actually update, then survive serialization | `test_models` (real dataset/collator/model/optimizer/save/reload for MLM, AR and S2S) |
 | Custom-model builders and direct constructors reject invalid dimensions, and renamed custom backbones retain architecture validation | `test_models`, `test_arguments_contracts` (positive integer dimensions/depths, divisibility, rotary head width and family-owned validation) |
 | Failed, empty, wrong-length, or unscored draws cannot silently improve a metric | `test_ar`, `test_metrics`, `test_reporting`, benchmark scorer/track tests |
-| A matched batch receives its intended corpus, length policy, sampling settings, and devices | `test_runner` (legacy/named commands, plan equivalence, sequential/sharded execution, explicit grids, dataset gates, frozen-plan resume, artifact verification and active locks) |
+| A matched batch receives its intended corpus, length policy, sampling settings, and devices | `test_runner` (`list`/`plan`/`run`/`status`/`resume`, plan equivalence, sequential/sharded execution, explicit grids, dataset gates, frozen-plan resume, artifact verification, and active locks) |
 | Results preserve data/checkpoint provenance and resume compatibility | `test_preprocess_provenance`, `test_run_files`, adapter and manifest tests |
 | Run logs retain Trainer events/exceptions, latest preserves real directories, and epoch CSVs retain the training trajectory | `test_run_files` (including the provenance checkout root) |
-| Missing values are not plotted as zero; tables state actual length policy and recovery coverage | `test_reporting`, `test_benchmark_analysis` |
+| Missing values are not plotted as zero; tables state actual length policy and recovery coverage; developability and gapped-leakage audits match exact references | `test_reporting`, `test_benchmark_analysis`, `test_benchmark_batches` |
+| Batched judge scoring, KV-cached AR decoding, and batched perplexities match unbatched references | `test_evaluation` |
 
 Tests in other files cover related tokenizers, losses, configuration parsing, statistical calculations, and artifact handling. The table is a reading guide, not a complete test inventory.
 
 ## What passing does not establish
 
-- **No sequence leakage.** Selecting disjoint named partitions is different from verifying cross-partition similarity. The existing greedy representative clustering does not guarantee pairwise separation at 85% identity. The September audit found 3/150 affected OAS4 H3 evaluation cases. This remains an open data-protocol issue; it is not hidden behind an expected-failure test or asserted to be safe. See [the experiment review](../results/misc/reviews/0903-0904-review.md) and its data-dependent audit script (`audit_0903_0904.py`, same folder).
+- **No sequence leakage.** Selecting disjoint named partitions is different from verifying cross-partition similarity; greedy representative clustering does not guarantee pairwise separation at 85% identity. Use the same-length and gapped leakage audits (`./experiments/benchmark.sh leakage` and `./experiments/benchmark.sh gapped_leakage`) on the actual corpus to quantify overlap.
 - **Real pretrained-model/GPU correctness.** Tiny CPU model tests do not establish correctness for every published checkpoint, device/dtype interaction, or a live IgBert judge. Run a small full integration experiment before a costly batch.
 - **Learning quality or statistical validity.** A real optimizer step checks plumbing, not convergence. A correct arithmetic mean may still describe a biased population. Training-seed replication and matched experimental design remain necessary.
-- **External execution boundaries.** `test_runner` executes both launchers and the common suite/sweep lifecycle, with training and reporting replaced. Real Conda activation, pretrained training, and GPU execution still need integration checks.
+- **External execution boundaries.** `test_runner` executes `experiments/run.sh` and the shared suite/sweep lifecycle with training and reporting stubbed. Real Conda activation, pretrained training, and GPU execution still need integration checks.
 
 ## How to maintain the suite
 
-Keep a test when you can name a plausible consequential failure it would catch. For example, perturb a future token and check earlier logits, use a deliberately mismatched candidate population, or change the RNG seed before reloading weights. Test the behavior through the relevant public boundary when practical.
+Keep a test when you can name a plausible consequential failure it would catch — for example, perturbing a future token and checking earlier logits, using a deliberately mismatched candidate population, or changing the RNG seed before reloading weights. Test behavior through the relevant public boundary when practical.
 
 Use mocks at expensive/external boundaries, with small deterministic fixtures to isolate scoring and edge cases. Keep at least one real path through internal components; mocking every layer only proves the mocks agree. Temporary directories should clean up on assertion failures too.
 
 Do not pin source-code spelling, internal parameter names, exact config-file counts, palette choices, or historical suite names unless those are themselves an intentional public contract. Do not delete useful numerical/reporting tests just to lower the count. Prefer a few meaningful scenarios and subtests over duplicate assertions.
-
-The September 7 curation replaced 12 config/source-text checks with 5 behavioral batch-runner tests, removed an API-signature test already covered by layout behavior, consolidated two AR integration tests into two real MLM/AR optimizer-and-reload tests, and added two reporting regressions. The reporting regressions accompany a fix: generated design tables now state the saved length policy and number of frameworks contributing recovery instead of assuming MLM always knows native length. Existing result artifacts were not regenerated.
