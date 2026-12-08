@@ -9,8 +9,8 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from benchmark._common import assert_resume_compatible
 from benchmark.adapters.cdrseqgen import (
-    assert_resume_compatible,
     load_run_config,
     run_example,
     stable_example_seed,

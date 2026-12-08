@@ -23,7 +23,6 @@ if sys.path and Path(sys.path[0]).resolve() == ADAPTER_DIR:
 from benchmark._common import (
     ADAPTER_SCHEMA_VERSION as SCHEMA_VERSION,
     AMINO_ACIDS,
-    assert_resume_compatible,
     atomic_write_json,
     execution_source_identity,
     repository_commit,
@@ -31,15 +30,15 @@ from benchmark._common import (
     stable_example_seed,
     validate_manifest_record as validate_shared_manifest_record,
 )
-
-
-class InvalidGeneration(ValueError):
-    """A sampled sequence could not be interpreted as an infilled loop."""
-
-    def __init__(self, code: str, detail: str):
-        super().__init__(detail)
-        self.code = code
-        self.detail = detail
+from benchmark.adapters._base import (
+    InvalidGeneration,
+    init_or_resume_payload,
+    load_manifest,
+    payload_envelope,
+    run_adapter_loop,
+    run_cli,
+    summarize_records,
+)
 
 
 def extract_infilled_loop(generated: str, pt1: str, pt2: str) -> str:
@@ -302,17 +301,13 @@ def build_payload(args, manifest: dict[str, Any], manifest_hash: str, sampler) -
         raise RuntimeError(f"could not collect IgLM provenance: {exc}") from exc
 
     track = (manifest.get("task") or {}).get("track", "fixed_native_length")
-    return {
-        "schema_version": SCHEMA_VERSION,
-        "adapter": "iglm",
-        "benchmark_id": manifest["benchmark_id"],
-        "manifest": {
-            "path": str(args.manifest.resolve()),
-            "sha256": manifest_hash,
-            "schema_version": manifest.get("schema_version"),
-        },
-        "model": {"name": args.model_name, **provenance},
-        "sampling": {
+    return payload_envelope(
+        "iglm",
+        manifest,
+        args.manifest,
+        manifest_hash,
+        model={"name": args.model_name, **provenance},
+        sampling={
             "track": track,
             "length_policy": args.length_policy,
             "num_samples": args.num_samples,
@@ -327,10 +322,7 @@ def build_payload(args, manifest: dict[str, Any], manifest_hash: str, sampler) -
             "duplicates_preserved": True,
             "raw_generations_preserved": True,
         },
-        "started_at": datetime.now(timezone.utc).isoformat(),
-        "finished_at": None,
-        "records": [],
-    }
+    )
 
 
 def parse_args() -> argparse.Namespace:
@@ -357,6 +349,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")
     default_repo = Path(__file__).resolve().parents[3] / "IgLM"
     parser.add_argument("--iglm-repo", type=Path, default=default_repo)
+    parser.add_argument("--checkpoint-every", type=int, default=25,
+                        help="Flush partial output JSON every N newly generated records (default: 25).")
     parser.add_argument("--resume", action="store_true")
     return parser.parse_args()
 
@@ -376,81 +370,42 @@ def main() -> None:
     if args.max_new_tokens is not None and args.length_policy == 'constrain':
         raise ValueError('--max-new-tokens is for natural/filter decoding')
 
-    manifest_hash = sha256_file(args.manifest)
-    with args.manifest.open() as handle:
-        manifest = json.load(handle)
-    records = manifest.get("records") or []
-    track = (manifest.get("task") or {}).get("track", "fixed_native_length")
+    manifest, manifest_hash, records, track = load_manifest(
+        args.manifest, limit=args.limit, default_track="fixed_native_length"
+    )
     if track == "length_free" and args.length_policy != "natural":
         raise ValueError("length_free manifests require --length-policy natural")
     if track == "fixed_native_length" and args.length_policy == "natural":
         raise ValueError("fixed_native_length manifests require constrain or filter")
     if track not in {"fixed_native_length", "length_free"}:
         raise ValueError(f"unsupported manifest track {track!r}")
-    if args.limit is not None:
-        if args.limit <= 0:
-            raise ValueError("--limit must be positive")
-        records = records[:args.limit]
-    if not records:
-        raise ValueError("manifest contains no selected records")
 
     sampler = IgLMSampler(args.model_name, args.device, args.max_length, args.length_policy,
-                        args.max_new_tokens)
+                          args.max_new_tokens)
     expected = build_payload(args, manifest, manifest_hash, sampler)
-    if args.output.exists():
-        if not args.resume:
-            raise FileExistsError(f"output already exists; pass --resume to continue: {args.output}")
-        with args.output.open() as handle:
-            payload = json.load(handle)
-        assert_resume_compatible(payload, expected)
-    else:
-        payload = expected
+    payload = init_or_resume_payload(args.output, expected, resume=args.resume)
 
-    completed = {record["example_id"] for record in payload["records"]}
-    total = len(records)
-    for position, record in enumerate(records, start=1):
-        if record["example_id"] in completed:
-            print(f"[{position}/{total}] skip {record['example_id']} (already complete)")
-            continue
-        print(f"[{position}/{total}] sample {record['example_id']}", flush=True)
-        result = run_example(
-            record,
-            sampler,
-            num_samples=args.num_samples,
-            max_attempts=args.max_attempts,
-            temperature=args.temperature,
-            top_p=args.top_p,
-            base_seed=args.seed,
-            max_errors=args.max_errors,
-        )
-        payload["records"].append(result)
-        atomic_write_json(args.output, payload)
-        print(
-            f"  retained={len(result['samples'])}/{args.num_samples} "
-            f"attempts={result['attempts']} acceptance={result['fixed_length_acceptance_rate']:.1%} "
-            f"failures={len(result['failures'])} runtime={result['runtime_seconds']:.2f}s",
-            flush=True,
-        )
+    run_adapter_loop(
+        records,
+        payload,
+        args.output,
+        lambda rec: run_example(
+            rec, sampler, num_samples=args.num_samples, max_attempts=args.max_attempts,
+            temperature=args.temperature, top_p=args.top_p, base_seed=args.seed, max_errors=args.max_errors,
+        ),
+        checkpoint_every=args.checkpoint_every,
+        format_progress=lambda pos, total, rec, res: (
+            f"  retained={len(res['samples'])}/{args.num_samples} "
+            f"attempts={res['attempts']} acceptance={res['fixed_length_acceptance_rate']:.1%} "
+            f"failures={len(res['failures'])} runtime={res['runtime_seconds']:.2f}s"
+        ),
+    )
 
     payload["finished_at"] = datetime.now(timezone.utc).isoformat()
-    payload["summary"] = {
-        "records_requested": total,
-        "records_completed": len(payload["records"]),
-        "records_with_full_sample_count": sum(r["complete"] for r in payload["records"]),
-        "total_attempts": sum(r["attempts"] for r in payload["records"]),
-        "total_valid_attempts": sum(r["valid_attempts"] for r in payload["records"]),
-        "total_invalid_attempts": sum(r["invalid_attempts"] for r in payload["records"]),
-        "total_length_matches": sum(r["length_matches"] for r in payload["records"]),
-        "total_length_mismatches": sum(r["length_mismatches"] for r in payload["records"]),
-        "total_runtime_seconds": sum(r["runtime_seconds"] for r in payload["records"]),
-    }
+    payload["summary"] = summarize_records(len(records), payload["records"])
     atomic_write_json(args.output, payload)
     print(f"Saved {len(payload['records'])} records to {args.output}")
 
 
 if __name__ == "__main__":
-    try:
-        main()
-    except KeyboardInterrupt:
-        print("Interrupted; completed records remain saved and can be resumed.", file=sys.stderr)
-        raise SystemExit(130)
+    run_cli(main)

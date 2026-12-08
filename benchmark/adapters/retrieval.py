@@ -39,12 +39,19 @@ if sys.path and Path(sys.path[0]).resolve() == ADAPTER_DIR:
 from benchmark._common import (
     ADAPTER_SCHEMA_VERSION as SCHEMA_VERSION,
     AMINO_ACIDS,
-    assert_resume_compatible,
     atomic_write_json,
     execution_source_identity,
     sha256_file,
     stable_example_seed,
     validate_manifest_record,
+)
+from benchmark.adapters._base import (
+    init_or_resume_payload,
+    load_manifest,
+    payload_envelope,
+    run_adapter_loop,
+    run_cli,
+    summarize_records,
 )
 
 KEYS = {
@@ -120,13 +127,12 @@ def run_example(record: dict[str, Any], groups, pool, *, key: str, num_samples: 
 
 def build_payload(args, manifest: dict[str, Any], manifest_hash: str, corpus_hash: str, groups, pool) -> dict[str, Any]:
     sizes = sorted(len(group) for group in groups.values())
-    return {
-        'schema_version': SCHEMA_VERSION,
-        'adapter': 'retrieval',
-        'benchmark_id': manifest['benchmark_id'],
-        'manifest': {'path': str(args.manifest.resolve()), 'sha256': manifest_hash,
-                     'schema_version': manifest.get('schema_version')},
-        'model': {
+    return payload_envelope(
+        'retrieval',
+        manifest,
+        args.manifest,
+        manifest_hash,
+        model={
             'name': 'Flank-keyed training-H3 retrieval', 'neural': False, 'parameters_network': 0,
             'key': args.key, 'key_definition': KEYS[args.key][0],
             'policy': 'uniform draws with replacement from training loops sharing the flank key; unconditional fallback',
@@ -134,7 +140,7 @@ def build_payload(args, manifest: dict[str, Any], manifest_hash: str, corpus_has
             'training_records': len(pool), 'groups': len(groups), 'median_group_size': statistics.median(sizes),
             'largest_group_size': sizes[-1], 'execution_source': execution_source_identity(),
         },
-        'sampling': {
+        sampling={
             'track': (manifest.get('task') or {}).get('track'), 'num_samples': args.num_samples,
             # The matched neural budget, recorded for assert_comparable; retrieval has no logits.
             'temperature': args.temperature, 'top_p': args.top_p, 'base_seed': args.seed,
@@ -142,10 +148,7 @@ def build_payload(args, manifest: dict[str, Any], manifest_hash: str, corpus_has
             'note': 'Temperature/top-p describe the matched neural budget; retrieval draws uniformly from its group',
             'record_limit': args.limit, 'duplicates_preserved': True, 'raw_generations_preserved': True,
         },
-        'started_at': datetime.now(timezone.utc).isoformat(),
-        'finished_at': None,
-        'records': [],
-    }
+    )
 
 
 def parse_args() -> argparse.Namespace:
@@ -160,6 +163,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument('--seed', type=int, default=42)
     parser.add_argument('--device', choices=('auto', 'cpu', 'cuda'), default='cpu', help='Accepted for the runner; unused')
     parser.add_argument('--limit', type=int, default=None, help='Run only the first N manifest records')
+    parser.add_argument('--checkpoint-every', type=int, default=25,
+                        help='Flush partial output JSON every N newly generated records (default: 25).')
     parser.add_argument('--resume', action='store_true')
     return parser.parse_args()
 
@@ -168,58 +173,40 @@ def main() -> None:
     args = parse_args()
     if args.num_samples <= 0:
         raise ValueError('--num-samples must be positive')
-    manifest_hash = sha256_file(args.manifest)
-    manifest = json.loads(args.manifest.read_text())
-    if (manifest.get('task') or {}).get('track') != 'length_free':
+    manifest, manifest_hash, records, track = load_manifest(args.manifest, limit=args.limit)
+    if track != 'length_free':
         raise ValueError('retrieval runs only on length_free manifests')
-    records = manifest.get('records') or []
-    if args.limit is not None:
-        if args.limit <= 0:
-            raise ValueError('--limit must be positive')
-        records = records[:args.limit]
-    if not records:
-        raise ValueError('manifest contains no selected records')
     corpus_hash = sha256_file(args.corpus)
     if corpus_hash != (manifest.get('source') or {}).get('processed_file_sha256'):
         raise ValueError('corpus differs from the one the manifest was built from; its split would not be the same')
 
     groups, pool = training_groups(json.loads(args.corpus.read_text()), args.key)
     expected = build_payload(args, manifest, manifest_hash, corpus_hash, groups, pool)
-    if args.output.exists():
-        if not args.resume:
-            raise FileExistsError(f'output already exists; pass --resume to continue: {args.output}')
-        payload = json.loads(args.output.read_text())
-        assert_resume_compatible(payload, expected)
-    else:
-        payload = expected
+    payload = init_or_resume_payload(args.output, expected, resume=args.resume)
 
-    completed = {record['example_id'] for record in payload['records']}
-    for position, record in enumerate(records, start=1):
-        if record['example_id'] in completed:
-            print(f"[{position}/{len(records)}] skip {record['example_id']} (already complete)")
-            continue
-        result = run_example(record, groups, pool, key=args.key, num_samples=args.num_samples, base_seed=args.seed)
-        payload['records'].append(result)
-        atomic_write_json(args.output, payload)
-        print(f"[{position}/{len(records)}] {record['example_id']} pool={result['pool']}({result['pool_size']}) "
-              f"matches={result['length_matches']}", flush=True)
+    run_adapter_loop(
+        records,
+        payload,
+        args.output,
+        lambda rec: run_example(rec, groups, pool, key=args.key, num_samples=args.num_samples, base_seed=args.seed),
+        checkpoint_every=args.checkpoint_every,
+        announce_sample=False,
+        format_progress=lambda pos, total, rec, res: (
+            f"[{pos}/{total}] {rec['example_id']} pool={res['pool']}({res['pool_size']}) "
+            f"matches={res['length_matches']}"
+        ),
+    )
 
     payload['finished_at'] = datetime.now(timezone.utc).isoformat()
-    payload['summary'] = {
-        'records_requested': len(records), 'records_completed': len(payload['records']),
-        'records_with_full_sample_count': sum(r['complete'] for r in payload['records']),
-        'total_attempts': sum(r['attempts'] for r in payload['records']),
-        'total_valid_attempts': sum(r['valid_attempts'] for r in payload['records']),
-        'total_invalid_attempts': 0,
-        'total_length_matches': sum(r['length_matches'] for r in payload['records']),
-        'total_length_mismatches': sum(r['length_mismatches'] for r in payload['records']),
-        'frameworks_using_fallback': sum(r['pool'] == 'unconditional_fallback' for r in payload['records']),
-        'total_runtime_seconds': sum(r['runtime_seconds'] for r in payload['records']),
-    }
+    payload['summary'] = summarize_records(
+        len(records),
+        payload['records'],
+        frameworks_using_fallback=sum(r['pool'] == 'unconditional_fallback' for r in payload['records']),
+    )
     atomic_write_json(args.output, payload)
     print(f"Saved {len(payload['records'])} records to {args.output} "
           f"({payload['summary']['frameworks_using_fallback']} used the unconditional fallback)")
 
 
 if __name__ == '__main__':
-    main()
+    run_cli(main)

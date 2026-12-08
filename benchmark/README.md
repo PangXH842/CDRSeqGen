@@ -23,6 +23,7 @@ All adapters consume the same frozen, model-independent manifest of antibody str
 | | [`scorer.py`](scorer.py) | Shared validation, metric computation, attempt accounting, and IgBert judge scoring |
 | | [`blind_check.py`](blind_check.py) | Information-budget test verifying length-free adapters ignore hidden native fields |
 | **Adapters** | [`adapters/README.md`](adapters/README.md) | Adapter contract, information budget, and registration guide |
+| | [`adapters/_base.py`](adapters/_base.py) | Shared adapter lifecycle: manifest loading, resume check, checkpointed loop, summary |
 | | [`adapters/registry.py`](adapters/registry.py) | External generator registry (`iglm`, `igcraft`, `retrieval`) |
 | | [`adapters/cdrseqgen.py`](adapters/cdrseqgen.py), [`iglm.py`](adapters/iglm.py), [`igcraft.py`](adapters/igcraft.py), [`retrieval.py`](adapters/retrieval.py) | Model- and reference-specific candidate producers |
 | **Analysis** | [`analysis/stats.py`](analysis/stats.py) | Paired H3-group and crossed-seed bootstrap CIs, parameter/exposure extraction, and 2-arm bootstrap CLI |

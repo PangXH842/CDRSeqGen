@@ -25,7 +25,7 @@ from benchmark.run import (
     generation_commands,
     validate_frozen_plan,
 )
-from benchmark._common import stable_example_seed
+from benchmark._common import assert_resume_compatible, stable_example_seed
 from benchmark.adapters.igcraft import (
     HIDDEN_CDR3,
     HIDDEN_LIGHT,
@@ -41,7 +41,6 @@ from benchmark.adapters.igcraft import (
 from benchmark.manifest import FLANK_REGIONS, build_regions as build, flank_regions
 from benchmark.adapters.iglm import (
     InvalidGeneration as IglmAdapterInvalidGeneration,
-    assert_resume_compatible,
     extract_infilled_loop,
     run_example as iglm_adapter_run_example,
     stable_example_seed as iglm_adapter_stable_example_seed,

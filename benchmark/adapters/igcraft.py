@@ -33,13 +33,21 @@ if sys.path and Path(sys.path[0]).resolve() == ADAPTER_DIR:
 from benchmark._common import (
     ADAPTER_SCHEMA_VERSION as SCHEMA_VERSION,
     AMINO_ACIDS,
-    assert_resume_compatible,
     atomic_write_json,
     execution_source_identity,
     repository_commit,
     sha256_file,
     stable_example_seed,
     validate_manifest_record,
+)
+from benchmark.adapters._base import (
+    InvalidGeneration,
+    init_or_resume_payload,
+    load_manifest,
+    payload_envelope,
+    run_adapter_loop,
+    run_cli,
+    summarize_records,
 )
 from benchmark.manifest import FLANK_REGIONS, flank_regions
 
@@ -50,15 +58,6 @@ HIDDEN_CDR3 = 'ARDYFDY'
 HIDDEN_LIGHT = dict(fwr1='DIQMTQSPSSLSASVGDRVTITC', cdr1='QSISSY', fwr2='LNWYQQKPGKAPKLLIY', cdr2='AAS',
                     fwr3='SLQSGVPSRFSGSGSGTDFTLTISSLQPEDFATYYC', cdr3='QQSYSTP', fwr4='FGQGTKVEIK')
 HIDDEN_REGIONS = ['H-cdr3', *(f'L-{region}' for region in REGIONS)]
-
-
-class InvalidGeneration(ValueError):
-    """A sampled slot could not be read as an infilled loop."""
-
-    def __init__(self, code: str, detail: str):
-        super().__init__(detail)
-        self.code = code
-        self.detail = detail
 
 
 def config_capacities(config_path: Path) -> dict[str, dict[str, int]]:
@@ -259,20 +258,19 @@ def run_example(record: dict[str, Any], regions: dict[str, str], sampler, *, num
 def build_payload(args, manifest: dict[str, Any], manifest_hash: str, sampler, file_hashes: dict[str, Any]):
     track = (manifest.get('task') or {}).get('track')
     packages = {name: importlib.metadata.version(name) for name in ('igcraft', 'torch', 'pytorch-lightning', 'numpy', 'anarci')}
-    return {
-        'schema_version': SCHEMA_VERSION,
-        'adapter': 'igcraft',
-        'benchmark_id': manifest['benchmark_id'],
-        'manifest': {'path': str(args.manifest.resolve()), 'sha256': manifest_hash,
-                     'schema_version': manifest.get('schema_version')},
-        'model': {
+    return payload_envelope(
+        'igcraft',
+        manifest,
+        args.manifest,
+        manifest_hash,
+        model={
             'name': 'IgCraft', 'repository_commit': repository_commit(args.igcraft_repo),
             'hf_revision': args.hf_revision, 'packages': packages,
             'checkpoint_file': str(args.checkpoint.resolve()), 'checkpoint_sha256': file_hashes['checkpoint'],
             'config_file': str(args.config.resolve()), 'config_sha256': file_hashes['config'],
             **sampler.provenance(), 'execution_source': execution_source_identity(),
         },
-        'sampling': {
+        sampling={
             'track': track, 'num_samples': args.num_samples,
             # The matched neural budget, recorded for assert_comparable; IgCraft has no such controls.
             'temperature': args.temperature, 'top_p': args.top_p, 'base_seed': args.seed,
@@ -287,10 +285,7 @@ def build_payload(args, manifest: dict[str, Any], manifest_hash: str, sampler, f
             'flank_regions': {'path': str(args.flank_regions.resolve()), 'sha256': file_hashes['flank_regions']},
             'record_limit': args.limit, 'duplicates_preserved': True, 'raw_generations_preserved': True,
         },
-        'started_at': datetime.now(timezone.utc).isoformat(),
-        'finished_at': None,
-        'records': [],
-    }
+    )
 
 
 def parse_args() -> argparse.Namespace:
@@ -315,8 +310,18 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument('--limit', type=int, default=None, help='Run only the first N manifest records')
     parser.add_argument('--device', choices=('auto', 'cpu', 'cuda'), default='auto')
     parser.add_argument('--igcraft-repo', type=Path, default=ADAPTER_DIR.parents[2] / 'IgCraft')
+    parser.add_argument('--checkpoint-every', type=int, default=25,
+                        help='Flush partial output JSON every N newly generated records (default: 25).')
     parser.add_argument('--resume', action='store_true')
     return parser.parse_args()
+
+
+def _format_progress(pos, total, record, result, num_samples):
+    lengths = [len(sample) for sample in result['samples']]
+    span = f'{min(lengths)}-{max(lengths)}' if lengths else 'none'
+    return (f"  retained={len(result['samples'])}/{num_samples} lengths={span} "
+            f"matches={result['length_matches']} failures={len(result['failures'])} "
+            f"runtime={result['runtime_seconds']:.2f}s")
 
 
 def main() -> None:
@@ -326,17 +331,9 @@ def main() -> None:
     if args.igcraft_temperature <= 0:
         raise ValueError('--igcraft-temperature must be positive')
 
-    manifest_hash = sha256_file(args.manifest)
-    manifest = json.loads(args.manifest.read_text())
-    if (manifest.get('task') or {}).get('track') != 'length_free':
+    manifest, manifest_hash, records, track = load_manifest(args.manifest, limit=args.limit)
+    if track != 'length_free':
         raise ValueError('IgCraft runs only on length_free manifests: its fixed-length mode reads the native pads')
-    records = manifest.get('records') or []
-    if args.limit is not None:
-        if args.limit <= 0:
-            raise ValueError('--limit must be positive')
-        records = records[:args.limit]
-    if not records:
-        raise ValueError('manifest contains no selected records')
 
     # Everything that can be wrong with the inputs is checked before the model is loaded.
     table = load_flank_table(args.flank_regions)
@@ -359,50 +356,26 @@ def main() -> None:
     sampler = IgCraftSampler(args.checkpoint, args.config, args.device, args.num_steps, args.num_particles,
                              args.igcraft_temperature, not args.no_compile)
     expected = build_payload(args, manifest, manifest_hash, sampler, file_hashes)
-    if args.output.exists():
-        if not args.resume:
-            raise FileExistsError(f'output already exists; pass --resume to continue: {args.output}')
-        payload = json.loads(args.output.read_text())
-        assert_resume_compatible(payload, expected)
-    else:
-        payload = expected
+    payload = init_or_resume_payload(args.output, expected, resume=args.resume)
 
-    completed = {record['example_id'] for record in payload['records']}
-    total = len(records)
-    for position, record in enumerate(records, start=1):
-        if record['example_id'] in completed:
-            print(f"[{position}/{total}] skip {record['example_id']} (already complete)")
-            continue
-        print(f"[{position}/{total}] sample {record['example_id']}", flush=True)
-        result = run_example(record, regions_by_id[record['example_id']], sampler, num_samples=args.num_samples,
-                             batch_size=args.batch_size, base_seed=args.seed, max_errors=args.max_errors,
-                             maximum_length=capacities['vh']['cdr3'])
-        payload['records'].append(result)
-        atomic_write_json(args.output, payload)
-        lengths = [len(sample) for sample in result['samples']]
-        span = f'{min(lengths)}-{max(lengths)}' if lengths else 'none'
-        print(f"  retained={len(result['samples'])}/{args.num_samples} lengths={span} "
-              f"matches={result['length_matches']} failures={len(result['failures'])} "
-              f"runtime={result['runtime_seconds']:.2f}s", flush=True)
+    run_adapter_loop(
+        records,
+        payload,
+        args.output,
+        lambda rec: run_example(
+            rec, regions_by_id[rec['example_id']], sampler, num_samples=args.num_samples,
+            batch_size=args.batch_size, base_seed=args.seed, max_errors=args.max_errors,
+            maximum_length=capacities['vh']['cdr3'],
+        ),
+        checkpoint_every=args.checkpoint_every,
+        format_progress=lambda pos, total, rec, res: _format_progress(pos, total, rec, res, args.num_samples),
+    )
 
     payload['finished_at'] = datetime.now(timezone.utc).isoformat()
-    payload['summary'] = {
-        'records_requested': total, 'records_completed': len(payload['records']),
-        'records_with_full_sample_count': sum(r['complete'] for r in payload['records']),
-        'total_attempts': sum(r['attempts'] for r in payload['records']),
-        'total_valid_attempts': sum(r['valid_attempts'] for r in payload['records']),
-        'total_invalid_attempts': sum(r['invalid_attempts'] for r in payload['records']),
-        'total_length_matches': sum(r['length_matches'] for r in payload['records']),
-        'total_length_mismatches': sum(r['length_mismatches'] for r in payload['records']),
-        'total_runtime_seconds': sum(r['runtime_seconds'] for r in payload['records']),
-    }
+    payload['summary'] = summarize_records(len(records), payload['records'])
     atomic_write_json(args.output, payload)
     print(f"Saved {len(payload['records'])} records to {args.output}")
 
 
 if __name__ == '__main__':
-    try:
-        main()
-    except KeyboardInterrupt:
-        print('Interrupted; completed records remain saved and can be resumed.', file=sys.stderr)
-        raise SystemExit(130)
+    run_cli(main)

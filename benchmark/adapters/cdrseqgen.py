@@ -28,13 +28,20 @@ from cdrseqgen.artifacts import (
 from benchmark._common import (
     ADAPTER_SCHEMA_VERSION as SCHEMA_VERSION,
     AMINO_ACIDS,
-    assert_resume_compatible,
     atomic_write_json,
     execution_source_identity,
     git_state,
     sha256_file,
     stable_example_seed,
     validate_manifest_record,
+)
+from benchmark.adapters._base import (
+    init_or_resume_payload,
+    load_manifest,
+    payload_envelope,
+    run_adapter_loop,
+    run_cli,
+    summarize_records,
 )
 
 
@@ -321,6 +328,49 @@ def build_sampler(checkpoint, run_config, device, track, max_new_tokens=None):
     return EOSSampler(checkpoint, run_config, device, max_new_tokens)
 
 
+def _classify_draw(attempt: int, draw, record: dict[str, Any], track: str):
+    """Validate one raw draw, returning (raw_entry, failure_or_None, retained_loop_or_None)."""
+    is_dict = isinstance(draw, dict)
+    loop = draw['loop'] if is_dict else draw
+    complete = draw.get('complete', True) if is_dict else True
+    decoder_valid = draw.get('valid', True) if is_dict else True
+    invalid = sorted(set(loop) - AMINO_ACIDS)
+    valid_generation = bool(complete and decoder_valid and loop and not invalid)
+    length_match = len(loop) == record["native_length"]
+    raw_entry = {
+        "attempt": attempt,
+        "full_sequence": record["pt1"] + loop + record["pt2"],
+        "loop": loop,
+        "length": len(loop),
+        "valid_generation": valid_generation,
+        "complete": bool(complete),
+        "length_match": length_match,
+    }
+    if is_dict:
+        raw_entry.update({k: draw[k] for k in ('valid', 'terminated', 'failure', 'raw_token_ids') if k in draw})
+
+    decoder_failure = draw.get('failure') if is_dict else None
+    failure = None
+    if decoder_failure or not decoder_valid:
+        failure = {'attempt': attempt, 'code': decoder_failure or 'invalid_generation',
+                   'detail': 'decoder rejected the raw completion'}
+    elif not complete:
+        failure = {'attempt': attempt, 'code': 'incomplete_generation',
+                   'detail': 'EOS was not emitted within the decode cap'}
+    elif not loop:
+        failure = {'attempt': attempt, 'code': 'empty_generation',
+                   'detail': 'generated loop is empty'}
+    elif invalid:
+        failure = {"attempt": attempt, "code": "invalid_amino_acid",
+                   "detail": f"generated loop contains unsupported residues: {invalid}"}
+    elif not length_match and track == "fixed_native_length":
+        failure = {"attempt": attempt, "code": "length_mismatch",
+                   "detail": f"generated {len(loop)} residues, expected {record['native_length']}"}
+
+    retained = loop if (valid_generation and (length_match or track == "length_free")) else None
+    return raw_entry, failure, retained
+
+
 def run_example(
     record: dict[str, Any],
     sampler,
@@ -359,52 +409,15 @@ def run_example(
             "detail": f"{type(exc).__name__}: {exc}",
         })
 
-    valid_samples = []
-    raw_generations = []
+    track = getattr(sampler, "track", "fixed_native_length")
+    valid_samples, raw_generations = [], []
     for attempt, draw in enumerate(samples, start=1):
-        loop = draw['loop'] if isinstance(draw, dict) else draw
-        complete = draw.get('complete', True) if isinstance(draw, dict) else True
-        decoder_valid = draw.get('valid', True) if isinstance(draw, dict) else True
-        invalid = sorted(set(loop) - AMINO_ACIDS)
-        valid_generation = bool(complete and decoder_valid and loop and not invalid)
-        length_match = len(loop) == record["native_length"]
-        raw_generations.append({
-            "attempt": attempt,
-            "full_sequence": record["pt1"] + loop + record["pt2"],
-            "loop": loop,
-            "length": len(loop),
-            "valid_generation": valid_generation,
-            "complete": bool(complete),
-            "length_match": length_match,
-        })
-        if isinstance(draw, dict):
-            raw_generations[-1].update({key: draw[key] for key in
-                                       ('valid', 'terminated', 'failure', 'raw_token_ids') if key in draw})
-        decoder_failure = draw.get('failure') if isinstance(draw, dict) else None
-        if decoder_failure or not decoder_valid:
-            failures.append({'attempt': attempt, 'code': decoder_failure or 'invalid_generation',
-                             'detail': 'decoder rejected the raw completion'})
-        elif not complete:
-            failures.append({'attempt': attempt, 'code': 'incomplete_generation',
-                             'detail': 'EOS was not emitted within the decode cap'})
-        elif not loop:
-            failures.append({'attempt': attempt, 'code': 'empty_generation',
-                             'detail': 'generated loop is empty'})
-        elif invalid:
-            failures.append({
-                "attempt": attempt,
-                "code": "invalid_amino_acid",
-                "detail": f"generated loop contains unsupported residues: {invalid}",
-            })
-        elif not length_match and getattr(sampler, "track", "fixed_native_length") == "fixed_native_length":
-            failures.append({
-                "attempt": attempt,
-                "code": "length_mismatch",
-                "detail": f"generated {len(loop)} residues, expected {record['native_length']}",
-            })
-        retain = length_match or getattr(sampler, "track", "fixed_native_length") == "length_free"
-        if valid_generation and retain:
-            valid_samples.append(loop)
+        raw_entry, failure, retained = _classify_draw(attempt, draw, record, track)
+        raw_generations.append(raw_entry)
+        if failure is not None:
+            failures.append(failure)
+        if retained is not None:
+            valid_samples.append(retained)
 
     attempts = len(samples)
     valid_attempts = sum(item["valid_generation"] for item in raw_generations)
@@ -478,16 +491,12 @@ def build_payload(
             "weights_sha256": sha256_file(length_weights_path),
         }
     repo = Path(__file__).resolve().parents[2]
-    return {
-        "schema_version": SCHEMA_VERSION,
-        "adapter": "cdrseqgen",
-        "benchmark_id": manifest["benchmark_id"],
-        "manifest": {
-            "path": str(args.manifest.resolve()),
-            "sha256": manifest_hash,
-            "schema_version": manifest.get("schema_version"),
-        },
-        "model": {
+    return payload_envelope(
+        "cdrseqgen",
+        manifest,
+        args.manifest,
+        manifest_hash,
+        model={
             "method": method,
             "name": run_config["model_type"],
             "checkpoint": str(args.checkpoint.resolve()),
@@ -504,7 +513,7 @@ def build_payload(
             "execution_source": execution_source_identity(),
             **git_state(repo),
         },
-        "sampling": {
+        sampling={
             "track": track,
             "length_policy": ("native_mask_count" if track == "fixed_native_length"
                               else "learned" if method == 'mlm' else 'eos'),
@@ -520,10 +529,7 @@ def build_payload(
             "duplicates_preserved": True,
             "raw_generations_preserved": True,
         },
-        "started_at": datetime.now(timezone.utc).isoformat(),
-        "finished_at": None,
-        "records": [],
-    }
+    )
 
 
 def parse_args() -> argparse.Namespace:
@@ -564,86 +570,45 @@ def main() -> None:
     if not 0 < args.top_p <= 1:
         raise ValueError("--top-p must be in (0, 1]")
 
-    manifest_hash = sha256_file(args.manifest)
-    with args.manifest.open() as handle:
-        manifest = json.load(handle)
-    records = manifest.get("records") or []
     if args.length_temperature < 0:
         raise ValueError("--length-temperature must be non-negative")
-    if args.limit is not None:
-        if args.limit <= 0:
-            raise ValueError("--limit must be positive")
-        records = records[:args.limit]
-    if not records:
-        raise ValueError("manifest contains no selected records")
+    manifest, manifest_hash, records, track = load_manifest(
+        args.manifest, limit=args.limit, default_track="fixed_native_length"
+    )
 
     run_config, run_config_path = load_run_config(args.checkpoint)
     validate_checkpoint_contract(run_config, manifest)
     args.decoding = resolve_decoding(run_config, args.decoding)
-    track = (manifest.get("task") or {}).get("track", "fixed_native_length")
     sampler = build_sampler(args.checkpoint, run_config, args.device, track, args.max_new_tokens)
     expected = build_payload(
         args, manifest, manifest_hash, run_config, run_config_path, sampler
     )
-    if args.output.exists():
-        if not args.resume:
-            raise FileExistsError(f"output already exists; pass --resume to continue: {args.output}")
-        with args.output.open() as handle:
-            payload = json.load(handle)
-        assert_resume_compatible(payload, expected)
-    else:
-        payload = expected
+    payload = init_or_resume_payload(args.output, expected, resume=args.resume)
 
-    completed = {record["example_id"] for record in payload["records"]}
-    total = len(records)
-    unsaved = 0
-    try:
-        for position, record in enumerate(records, start=1):
-            if record["example_id"] in completed:
-                print(f"[{position}/{total}] skip {record['example_id']} (already complete)")
-                continue
-            print(f"[{position}/{total}] sample {record['example_id']}", flush=True)
-            result = run_example(
-                record,
-                sampler,
-                num_samples=args.num_samples,
-                decoding=args.decoding,
-                temperature=args.temperature,
-                top_k=args.top_k,
-                top_p=args.top_p,
-                length_temperature=args.length_temperature,
-                base_seed=args.seed,
-            )
-            payload["records"].append(result)
-            unsaved += 1
-            if unsaved >= args.checkpoint_every:
-                atomic_write_json(args.output, payload)
-                unsaved = 0
-            print(
-                f"  retained={len(result['samples'])}/{args.num_samples} "
-                f"failures={len(result['failures'])} runtime={result['runtime_seconds']:.2f}s",
-                flush=True,
-            )
-    except KeyboardInterrupt:
-        if unsaved > 0:
-            atomic_write_json(args.output, payload)
-        raise
+    run_adapter_loop(
+        records,
+        payload,
+        args.output,
+        lambda rec: run_example(
+            rec, sampler, num_samples=args.num_samples, decoding=args.decoding,
+            temperature=args.temperature, top_k=args.top_k, top_p=args.top_p,
+            length_temperature=args.length_temperature, base_seed=args.seed,
+        ),
+        checkpoint_every=args.checkpoint_every,
+        format_progress=lambda pos, total, rec, res: (
+            f"  retained={len(res['samples'])}/{args.num_samples} "
+            f"failures={len(res['failures'])} runtime={res['runtime_seconds']:.2f}s"
+        ),
+    )
 
     payload["finished_at"] = datetime.now(timezone.utc).isoformat()
     failed_records = [r for r in payload["records"] if r.get("generation_failed")]
-    payload["summary"] = {
-        "records_requested": total,
-        "records_completed": len(payload["records"]),
-        "records_with_full_sample_count": sum(r["complete"] for r in payload["records"]),
-        "records_with_generation_failure": len(failed_records),
-        "failed_example_ids": [r["example_id"] for r in failed_records],
-        "total_attempts": sum(r["attempts"] for r in payload["records"]),
-        "total_valid_attempts": sum(r["valid_attempts"] for r in payload["records"]),
-        "total_invalid_attempts": sum(r["invalid_attempts"] for r in payload["records"]),
-        "total_length_matches": sum(r["length_matches"] for r in payload["records"]),
-        "total_length_mismatches": sum(r["length_mismatches"] for r in payload["records"]),
-        "total_runtime_seconds": sum(r["runtime_seconds"] for r in payload["records"]),
-    }
+    payload["summary"] = summarize_records(
+        len(records),
+        payload["records"],
+        records_with_generation_failure=len(failed_records),
+        failed_example_ids=[r["example_id"] for r in failed_records],
+    )
     atomic_write_json(args.output, payload)
     print(f"Saved {len(payload['records'])} records to {args.output}")
     if failed_records:
@@ -655,8 +620,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    try:
-        main()
-    except KeyboardInterrupt:
-        print("Interrupted; completed records remain saved and can be resumed.", file=sys.stderr)
-        raise SystemExit(130)
+    run_cli(main)

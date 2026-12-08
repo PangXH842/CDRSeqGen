@@ -1,4 +1,4 @@
-"""Helpers shared by the benchmark manifest exporter, both adapters, and the scorer.
+"""Helpers shared by the benchmark manifest exporter, adapters, and scorer.
 
 These are provenance and IO primitives, not metrics: hashing an input so a result names the exact
 file it came from, deriving a per-example seed that survives --resume, writing output atomically so
