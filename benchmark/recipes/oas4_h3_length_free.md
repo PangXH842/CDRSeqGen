@@ -59,10 +59,10 @@ frameworks. Both user-run stages are now complete; the assistant performed artif
 ```bash
 cd /path/to/CDRSeqGen
 conda activate cdrprj
-./experiments/run.sh benchmark plan --stage smoke
-./experiments/run.sh benchmark smoke --gpu 0 \
+./experiments/benchmark.sh plan --stage smoke
+./experiments/benchmark.sh smoke --gpu 0 \
   --output results/benchmark/oas4_h3_length_free_smoke_20261007
-./experiments/run.sh benchmark status results/benchmark/oas4_h3_length_free_smoke_20261007
+./experiments/benchmark.sh status results/benchmark/oas4_h3_length_free_smoke_20261007
 ```
 
 This samples MLM/AR/S2S seed 42 plus IgLM: five frameworks × five attempts × four arms = 100
@@ -78,10 +78,10 @@ performance estimate.
 ## Full validation reproduction
 
 ```bash
-./experiments/run.sh benchmark plan --stage full
-./experiments/run.sh benchmark run --gpu 0 \
+./experiments/benchmark.sh plan --stage full
+./experiments/benchmark.sh run --gpu 0 \
   --output results/benchmark/oas4_h3_length_free_20261007
-./experiments/run.sh benchmark status results/benchmark/oas4_h3_length_free_20261007
+./experiments/benchmark.sh status results/benchmark/oas4_h3_length_free_20261007
 ```
 
 Seven arms, 150 frameworks, 20 attempts = 21,000 requested attempts. Keep per-training-seed rows;
@@ -93,7 +93,7 @@ two-run framework bootstrap is not automatically a cluster-aware seven-arm analy
 If interrupted, preserve the directory and code/environment, then use:
 
 ```bash
-./experiments/run.sh benchmark resume results/benchmark/oas4_h3_length_free_smoke_20261007 --gpu 0
+./experiments/benchmark.sh resume results/benchmark/oas4_h3_length_free_smoke_20261007 --gpu 0
 # Or resume the full batch using its own directory.
 ```
 

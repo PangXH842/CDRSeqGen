@@ -42,15 +42,15 @@ All adapters consume the same frozen, model-independent manifest of antibody str
 
 ## Common commands
 
-All batch commands are exposed via `./experiments/run.sh benchmark ...` (which forwards through `python -m experiments benchmark`):
+All batch commands are exposed via `./experiments/benchmark.sh ...` (which invokes `python -m benchmark`):
 
 ```bash
 # Plan / run / inspect the main matched benchmark (benchmark/run.py)
-./experiments/run.sh benchmark plan --recipe benchmark/recipes/oas4_h3_length_free.json --stage full
-./experiments/run.sh benchmark smoke --gpu 0
-./experiments/run.sh benchmark run --gpu 0
-./experiments/run.sh benchmark status results/benchmark/oas4_h3_length_free_20261007
-./experiments/run.sh benchmark resume results/benchmark/BATCH --gpu 0
+./experiments/benchmark.sh plan --recipe benchmark/recipes/oas4_h3_length_free.json --stage full
+./experiments/benchmark.sh smoke --gpu 0
+./experiments/benchmark.sh run --gpu 0
+./experiments/benchmark.sh status results/benchmark/oas4_h3_length_free_20261007
+./experiments/benchmark.sh resume results/benchmark/BATCH --gpu 0
 
 # Build a recipe from completed training batches
 python benchmark/run.py recipe --name oas4_h3_seeds --batch results/runs/BATCH \
@@ -63,10 +63,10 @@ python benchmark/manifest.py regions --manifest benchmark/manifests/NEW.json \
     --corpus data/processed/processed_oas_paired.json --output benchmark/manifests/NEW_regions.json
 
 # Post-hoc analysis tools (benchmark/analysis/)
-./experiments/run.sh benchmark followup status results/benchmark/oas4_h3_followup_20261008
-./experiments/run.sh benchmark extend plan --base results/benchmark/oas4_h3_followup_20261008 --added results/benchmark/BATCH
-./experiments/run.sh benchmark variability plan
-./experiments/run.sh benchmark leakage status results/benchmark/oas4_h3_leakage_20261008
+./experiments/benchmark.sh followup status results/benchmark/oas4_h3_followup_20261008
+./experiments/benchmark.sh extend plan --base results/benchmark/oas4_h3_followup_20261008 --added results/benchmark/BATCH
+./experiments/benchmark.sh variability plan
+./experiments/benchmark.sh leakage status results/benchmark/oas4_h3_leakage_20261008
 
 # Standalone scoring, plotting, and adapter blind check
 python benchmark/scorer.py --manifest M.json --input arm=out.json --output scores.json --judge Exscientia/IgBert --judge-max-len 128

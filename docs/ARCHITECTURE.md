@@ -9,17 +9,17 @@ code-review records are kept locally; reviewed source remains open to further re
 
 ## 🏗️ Repository Structure
 
-`experiments/` holds the experiment launcher (`run.sh`), planner, executor, status/resume engine, and IgLM tools,
-`cdrseqgen/` holds training and evaluation logic, and `configs/` holds canonical per-backbone configs and multi-trial
-templates. Every experiment command follows `experiments/run.sh → python -m experiments → train.py`:
-named commands and legacy GPU-first commands share one planner/executor. Canonical per-backbone configs live in
-`configs/{mlm,ar,s2s}/`, parameterized multi-trial templates in `configs/templates/`, and resolved plans and outputs in
-`results/runs/`.
+`experiments/` holds the two shell launchers (`run.sh` for training, `benchmark.sh` for benchmarking) plus the
+training planner, executor, status/resume engine, and IgLM tools; `cdrseqgen/` holds training and evaluation logic;
+and `configs/` holds canonical per-backbone configs and multi-trial templates. Training commands follow
+`experiments/run.sh → python -m experiments → train.py` via `list | plan | run | status | resume`. Canonical
+per-backbone configs live in `configs/{mlm,ar,s2s}/`, parameterized multi-trial templates in `configs/templates/`,
+and resolved plans and outputs in `results/runs/`.
 
-Benchmark commands follow `run.sh benchmark → benchmark/run.py → adapters → scorer → analysis/plot_comparison.py`.
+Benchmark commands follow `experiments/benchmark.sh → python -m benchmark → benchmark/run.py → adapters → scorer → analysis/plot_comparison.py`.
 Their recipes live in `benchmark/recipes/`, frozen inputs in `benchmark/manifests/`, and generated
 candidates, scores and plots in `results/benchmark/`. See the [current recipe](../benchmark/recipes/oas4_h3_length_free.md).
-The [follow-up](../benchmark/recipes/oas4_h3_followup.md) uses `run.sh benchmark followup →
+The [follow-up](../benchmark/recipes/oas4_h3_followup.md) uses `experiments/benchmark.sh followup →
 benchmark/analysis/followup.py → empirical → scorer → stats` and reuses the completed score rows.
 
 For the methods reclamation review, the [shared workflow map](../cdrseqgen/methods/common/README.md)
@@ -179,7 +179,8 @@ CDRSeqGen/
 │   ├── s2s/                    # scratch, esm2, igbert, protbert
 │   ├── templates/              # 7 parameterized multi-trial recipes + README.md
 │   └── README.md
-├── benchmark/                  # Frozen-manifest comparisons against external baselines
+├── benchmark/                  # Frozen-manifest comparisons against external baselines (./experiments/benchmark.sh)
+│   ├── __main__.py             # CLI dispatcher: `python -m benchmark` -> run.py & analysis/*.py
 │   ├── _common.py              # Hashing, seeding, atomic writes, git state, resume checks
 │   ├── manifest.py             # Frozen CDR-H3 manifest export + IMGT flank-region sidecars
 │   ├── run.py                  # plan / smoke / run / resume / status / recipe; freezes inputs and source
@@ -192,15 +193,16 @@ CDRSeqGen/
 │   ├── recipes/                # Matched protocols and held-out benchmark recipes
 │   ├── notes/                  # External baseline coverage and pretraining-overlap claim boundaries
 │   └── README.md               # Benchmark architecture, commands and protocol summary
-├── experiments/                # Configure and run experiments: ./experiments/run.sh / python -m experiments
-│   ├── run.sh                  # Launcher: selects the environment, then python -m experiments
-│   ├── __main__.py             # One CLI: named commands, legacy <gpus> commands, `benchmark` forwarding
+├── experiments/                # Experiment launchers (run.sh, benchmark.sh) + training runner: python -m experiments
+│   ├── run.sh                  # Training launcher: activates cdrprj, then python -m experiments
+│   ├── benchmark.sh            # Benchmark launcher: activates cdrprj, then python -m benchmark
+│   ├── __main__.py             # Thin `python -m experiments` entry stub forwarding to cli.main
+│   ├── cli.py                  # Training CLI (list | plan | run | status | resume), override parsers, display
 │   ├── core.py                 # Fingerprints, source identity, completion checks, batch status
-│   ├── spec.py                 # Suites, sweep presets and spec files -> trials; the corpus gate
-│   ├── plan.py                 # Trials -> frozen plan; the re-check before a resume
-│   ├── execute.py              # Lock, GPU shards, journal, resume, then the report
-│   ├── report.py               # Tables and plots after a batch
-│   ├── recipes.py              # Named recipes, plan display, refusal of hidden legacy overrides
+│   ├── catalog.py              # Built-in suites, sweep presets, and grid dimensions
+│   ├── spec.py                 # Trial expansion for suites, spec files, and sweep grids
+│   ├── plan.py                 # Corpus validation gate, plan freezing, and pre-resume check
+│   ├── execute.py              # Lock, GPU shards, journal, resume, and post-batch tables/plots
 │   └── tools/                  # iglm.py (replay, make-randinit)
 ├── data/                       # THE DATA — gitignored (raw + processed OAS/SAbDab2).
 │                               #   Deliberately outside the package; configs' data_path points here.

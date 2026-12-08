@@ -63,7 +63,7 @@ def _shipped_training_configs():
             label = str(path.relative_to(ROOT))
             data = json.loads(path.read_text())
             if "trials" in data:
-                trials, _ = spec_trials(label, {})
+                trials, _ = spec_trials(label)
                 cases += [(f"{label}:{trial['suffix']}", trial["config"]) for trial in trials]
             elif "target_region" in data:
                 cases.append((label, data))

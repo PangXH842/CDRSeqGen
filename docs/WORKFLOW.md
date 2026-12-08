@@ -169,23 +169,20 @@ GPU scheduling, artifact checks, frozen plans and reports. Start with the
 ```
 
 Named commands take execution choices as flags: `--gpus`, `--output` for a new
-batch, and `--data` for an explicit corpus override. Scientific settings stay in
-the recipe/base config; related recipes can share a flat base under
-`configs/{mlm,ar,s2s}/`. Planning writes no files; `--json` prints every merged
-config and the corpus/source identity. The no-argument launcher displays help.
-
-GPU-first commands remain compatible:
+batch, `--data` for an explicit corpus override, `--config`, `--set KEY=VALUE`,
+`--seeds`, and `--grid` (for `sweep:PRESET`). Planning writes no files; `--json`
+prints every merged config and the corpus/source identity. The no-argument launcher
+displays help.
 
 ```bash
-./experiments/run.sh 0 compare
-./experiments/run.sh 0,1 sweep lr configs/s2s/scratch.json
-DRY_RUN=1 ./experiments/run.sh 0 compare                  # inspect merged configs; write nothing
+./experiments/run.sh plan compare --gpus 0
+./experiments/run.sh plan sweep:lr --config configs/s2s/scratch.json --gpus 0,1
+./experiments/run.sh run multiseed --config configs/ar/scratch.json --seeds 42,43 --gpus 0
 ```
 
-Both modes share dataset validation, GPU sharding, per-trial logs, completion checks, and resume.
-`DATA_PATH` overrides a corpus only when explicitly set; otherwise each base config's path wins.
-The launchers work from any directory, resolving relative config/data/output paths from the project
-root. Set `PYTHON=/path/to/python` to select an interpreter; otherwise they activate `cdrprj` when
+All commands share dataset validation, GPU sharding, per-trial logs, completion checks, and resume.
+The launcher works from any directory, resolving relative config/data/output paths from the project
+root. Set `PYTHON=/path/to/python` to select an interpreter; otherwise it activates `cdrprj` when
 the usual Conda installation exists, falling back to the active Python elsewhere.
 
 Each executed round saves `plan.json` (merged configs, dataset hashes, source/runtime identity,
@@ -194,13 +191,10 @@ status per trial, with device, log, and run paths). Training still writes its fu
 to each run's `run_config.json`. This unifies execution; it does not automatically promote a sweep
 winner into the shipped training configs.
 
-Use `run.sh resume BATCH --gpus 0` to resume from the frozen plan, checking source,
-runtime, corpus content and trial identities without rereading a changed recipe.
+Use `./experiments/run.sh resume BATCH --gpus 0` to resume from the frozen plan, checking source,
+runtime, corpus content, and trial identities without rereading a changed recipe.
 It skips completed trials with compatible artifacts and restarts unfinished
 training from scratch. Optimizer-checkpoint recovery remains a separate operation.
-The legacy commands use `EXPERIMENT_DIR=results/runs/my_round`; `SWEEP_DIR` remains
-an alias in sweep mode. Those commands rebuild the requested plan and refuse
-changed configs, data, source or protocol.
 Older folders without `plan.json` remain available for analysis; start a fresh folder for this
 runner. A retry updates its trial's status rather than counting as another training seed.
 

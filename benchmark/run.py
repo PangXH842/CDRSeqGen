@@ -1,4 +1,4 @@
-"""Plan/run the inference-only comparison; experiments/run.sh benchmark exposes this file.
+"""Plan/run the inference-only comparison; experiments/benchmark.sh exposes this file.
 
   plan   -- validate inputs and show the budget without model execution
   smoke  -- five frameworks, five draws, training seed 42 plus every external generator

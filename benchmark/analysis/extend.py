@@ -7,8 +7,8 @@ includes them, and appends their capacity rows. Both input batches are read only
 published, and this writes a separate, wider family into a new directory. The base is a finished follow-up or an
 earlier extension, so extensions chain and each inherits the roles the previous ones assigned.
 
-  experiments/run.sh benchmark extend plan --base results/benchmark/oas4_h3_followup_20261008 --added BATCH
-  experiments/run.sh benchmark extend run  --base results/benchmark/EARLIER_EXTENSION --added BATCH \\
+  experiments/benchmark.sh extend plan --base results/benchmark/oas4_h3_followup_20261008 --added BATCH
+  experiments/benchmark.sh extend run  --base results/benchmark/EARLIER_EXTENSION --added BATCH \\
       --reference retrieval --exclude retrieval_j --exclude retrieval_fine
 
 Roles of the added arms. By default each is an external generator, compared with every local arm and with the

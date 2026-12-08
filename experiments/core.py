@@ -1,6 +1,6 @@
 """Shared batch machinery: identity, completion checks, frozen-plan reading and batch status.
 
-Nothing here knows about suites, recipes or the command line, so the benchmark tools can adopt it later.
+Nothing here knows about suites, specs, or the CLI.
 """
 from __future__ import annotations
 
@@ -23,19 +23,11 @@ def fingerprint(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, allow_nan=False).encode()).hexdigest()
 
 
-def flag(value):
-    if str(value).lower() in {"1", "true", "yes"}:
-        return True
-    if str(value).lower() in {"0", "false", "no", ""}:
-        return False
-    raise ValueError(f"Expected true/false, got {value!r}")
-
-
 def source_identity():
     """Changes to executable sources or installed training packages invalidate resume."""
-    package = Path(cdrseqgen.__file__).resolve().parent   # the cdrseqgen package, as before
+    package = Path(cdrseqgen.__file__).resolve().parent
     sources = {str(p.relative_to(package)): sha256_file(p) for p in sorted(package.rglob('*.py'))}
-    sources["train.py"] = sha256_file("train.py")
+    sources["train.py"] = sha256_file(package.parent / "train.py")
     packages = {}
     for name in ("torch", "transformers", "accelerate", "safetensors"):
         try:

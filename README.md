@@ -136,7 +136,7 @@ decoder-selection `print()` messages bypass logging handlers.
 ```text
 docs/                       User/developer guides (REPRODUCE, ENVIRONMENT, WORKFLOW, ARCHITECTURE, MODELS, ARGUMENTS)
 configs/                    Canonical per-backbone configs ({mlm,ar,s2s}/) and multi-trial templates (templates/)
-experiments/                Experiment launcher (run.sh), planner, executor, resume engine, and IgLM tools
+experiments/                Launchers (run.sh, benchmark.sh), training planner/executor, and IgLM tools
 cdrseqgen/datasets/         Source preprocessing and method-specific dataset views
 cdrseqgen/methods/          Registry, common workflows, and mlm/ar/s2s implementations
 cdrseqgen/eval/             Shared sequence metrics, developability profiling, scoring loops, and reports

@@ -83,5 +83,5 @@ python experiments/tools/iglm.py replay --batch results/benchmark/oas4_h3_length
 
 - **Sweeps:** `./experiments/run.sh plan sweep:lr --config configs/s2s/scratch.json --grid lr=1e-4,3e-4 --grid seed=42,43 --gpus 0,1` (dimensions: `lr`, `warmup`, `weight_decay`, `epochs`, `hidden`, `layers`, `loss`, `core_w`, `anchor_w`, `seed`).
 - **Suites:** Built-in groups such as `compare`, `mlm_heavy`, `ar_heavy`, `s2s_plm` (`run.sh list`).
-- **Benchmarking:** `./experiments/run.sh benchmark plan|smoke|run|status|resume` forwards to [benchmark/](../../benchmark/README.md).
+- **Benchmarking:** `./experiments/benchmark.sh plan|smoke|run|status|resume` runs the benchmark harness ([benchmark/README.md](../../benchmark/README.md)).
 - **Provenance & resume:** `plan` creates no files; `resume` validates frozen `plan.json` source/data/trial hashes and skips completed trials. Named commands reject stale legacy environment variables (`SEED`, `LRS`, `DRY_RUN`, `EXPERIMENT_DIR`, etc.).

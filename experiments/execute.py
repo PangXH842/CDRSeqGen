@@ -16,11 +16,22 @@ from cdrseqgen.artifacts import atomic_write_json
 from cdrseqgen.visualization.sweep_table import KEY
 
 from .core import completed_artifacts
-from .report import report
 
 
 RUN_FIELDS = [*KEY, "seed", "scheduler", "status", "run_dir", "trial_id", "setting_id",
               "config", "gpu", "log", "error"]
+
+
+def report(plan, output):
+    """Run post-batch table and figure visualization modules for a finished suite or sweep."""
+    jobs = ([('batch_table', '--batch', str(output), '--output'),
+             ('batch_figure', '--batch', str(output))] if plan["mode"] == "suite" else
+            [('sweep_table', '--sweep', str(output), '--rank_metric', plan["rank_metric"]),
+             ('sweep_figure', '--sweep', str(output))])
+    for module, *args in jobs:
+        code = subprocess.call([sys.executable, '-m', f'cdrseqgen.visualization.{module}', *args])
+        if code:
+            print(f"Reporting failed ({module}); training artifacts are in {output}", flush=True)
 
 
 def execute(plan, devices, output, env):
@@ -35,11 +46,11 @@ def execute(plan, devices, output, env):
         plan_path = output / 'plan.json'
         if plan_path.exists():
             if json.loads(plan_path.read_text()) != plan:
-                raise ValueError(f"Experiment differs from {plan_path}; use a new EXPERIMENT_DIR. "
+                raise ValueError(f"Experiment differs from {plan_path}; use a fresh --output directory. "
                                  "Resume requires unchanged configs, data, source, and protocol.")
         elif any(p.name != '.lock' for p in output.iterdir()):
-            raise ValueError(f"{output} has no matching plan.json; use a fresh EXPERIMENT_DIR. "
-                             "Legacy results remain readable but cannot be auto-resumed.")
+            raise ValueError(f"{output} has no matching plan.json; use a fresh --output directory. "
+                             "Unplanned results remain readable but cannot be auto-resumed.")
         else:
             atomic_write_json(plan_path, plan)
         _execute_locked(plan, devices, output, env)

@@ -70,7 +70,7 @@ class DiagnosticsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             spec_path = Path(tmp) / 'diag.json'
             spec_path.write_text(json.dumps(spec))
-            trials, _ = spec_trials(str(spec_path), {})
+            trials, _ = spec_trials(str(spec_path))
             self.assertEqual([(t['config']['learning_rate'], t['config']['freeze_encoder']) for t in trials],
                              [(3e-5, False), (1e-5, False), (3e-5, True)])
             for t in trials:
@@ -79,9 +79,7 @@ class DiagnosticsTests(unittest.TestCase):
                 self.assertEqual(c['diagnostic_stop_epoch'], 3)
                 self.assertIsNone(c['save_total_limit'])
                 self.assertFalse(c['run_generative_eval'])
-            self.assertEqual(len(suite_trials(['s2s_igbert', 's2s_igbert'], {})), 2)
-            with self.assertRaises(ValueError):
-                spec_trials(str(spec_path), {'FREEZE_ENCODER': 'true'})
+            self.assertEqual(len(suite_trials(['s2s_igbert', 's2s_igbert'])), 2)
 
     def test_real_trainer_stops_without_shortening_schedule(self):
         torch.set_num_threads(1)

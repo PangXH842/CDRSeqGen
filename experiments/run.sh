@@ -1,19 +1,11 @@
 #!/usr/bin/env bash
-# One launcher for named experiments, legacy suite/sweep commands and the benchmark tools: python -m experiments.
-#   ./experiments/run.sh list
+# Launcher for training experiments (cdrseqgen/ workflow): python -m experiments.
+#   ./experiments/run.sh list [--templates]
 #   ./experiments/run.sh plan no_partner_baseline --gpus 0
 #   ./experiments/run.sh run no_partner_baseline --gpus 0
 #   ./experiments/run.sh status results/runs/<batch>
 #   ./experiments/run.sh resume results/runs/<batch> --gpus 0
-#   ./experiments/run.sh benchmark plan --stage smoke
-#   ./experiments/run.sh benchmark smoke --gpu 0
-#   ./experiments/run.sh benchmark followup plan
-#   ./experiments/run.sh benchmark followup run --gpu 0
-#   ./experiments/run.sh benchmark extend plan --added results/benchmark/<batch of added externals>
-#   ./experiments/run.sh benchmark variability run [--references results/benchmark/<retrieval batch>]
-#   ./experiments/run.sh benchmark leakage plan
-#   ./experiments/run.sh benchmark leakage run --output results/benchmark/<audit>
-# The first argument picks the interface (experiments/__main__.py). See --help and experiments/README.md.
+# For cross-model benchmarking and analysis audits, use ./experiments/benchmark.sh.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [[ -z "${PYTHON:-}" && -f "$HOME/miniconda3/etc/profile.d/conda.sh" ]]; then

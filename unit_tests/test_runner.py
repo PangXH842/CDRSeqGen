@@ -107,28 +107,27 @@ os.execv(sys.executable, [sys.executable, *args])
         return [json.loads(p.read_text()) for p in (self.workspace / 'captured').glob('*.json')]
 
     def plan(self, *args, **overrides):
-        result = self.invoke(*args, DRY_RUN='1', **overrides)
+        result = self.invoke('plan', *args, '--json', **overrides)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return json.loads(result.stdout[result.stdout.index('{'):])
 
     def test_s2s_plm_suites_and_controls_share_the_runner(self):
-        plan = self.plan('0', 's2s_plm', 's2s_esm2')
+        plan = self.plan('s2s_plm')
         configs = [trial['config'] for trial in plan['trials']]
         self.assertEqual(len(configs), 6)
         self.assertEqual({c['method'] for c in configs}, {'s2s'})
         self.assertEqual(len({c['model_type'] for c in configs}), 3)
         self.assertTrue(all(c['encoder_init'] == 'pretrained' for c in configs))
         self.assertTrue(all('num_encoder_layers' not in c for c in configs))
-        frozen = self.plan('0', 's2s_esm2', FREEZE_ENCODER='true')
-        random = self.plan('0', 's2s_esm2', ENCODER_INIT='random')
+        frozen = self.plan('multiseed', '--config', 'configs/s2s/esm2.json',
+                           '--set', 'freeze_encoder=true', '--seeds', '42')
+        random = self.plan('multiseed', '--config', 'configs/s2s/esm2.json',
+                           '--set', 'encoder_init=random', '--seeds', '42')
         self.assertTrue(all(t['config']['freeze_encoder'] for t in frozen['trials']))
         self.assertTrue(all(t['config']['encoder_init'] == 'random' for t in random['trials']))
         self.assertNotEqual(frozen['trials'][0]['trial_id'], random['trials'][0]['trial_id'])
-        rejected = self.invoke('0', 's2s_heavy', DRY_RUN='1', FREEZE_ENCODER='true')
-        self.assertNotEqual(rejected.returncode, 0)
-        self.assertIn('require an S2S PLM', rejected.stderr)
 
-    def test_named_discovery_and_planning_match_legacy_without_creating_outputs(self):
+    def test_named_discovery_and_planning_without_creating_outputs(self):
         listed = self.invoke('list')
         self.assertEqual(listed.returncode, 0, listed.stderr)
         self.assertIn('multiseed', listed.stdout)
@@ -138,19 +137,15 @@ os.execv(sys.executable, [sys.executable, *args])
         self.assertEqual(only_templates.returncode, 0, only_templates.stderr)
         self.assertIn('multiseed', only_templates.stdout)
         self.assertNotIn('sweep:lr', only_templates.stdout)
-        named = self.invoke('plan', 'no_partner_baseline', '--gpus', '2,5', '--json')
-        self.assertEqual(named.returncode, 0, named.stderr)
-        legacy = self.plan('2,5', 'spec', 'configs/templates/no_partner_baseline.json')
-        self.assertEqual(json.loads(named.stdout), legacy)
-        sweep = self.invoke('plan', 'sweep:lr', '--config', 'configs/s2s/scratch.json',
-                            '--grid', 'lr=1e-4', '--grid', 'seed=42,43', '--json')
-        self.assertEqual(sweep.returncode, 0, sweep.stderr)
-        legacy_sweep = self.plan('0', 'sweep', 'lr', 'configs/s2s/scratch.json',
-                                 LRS='1e-4', SEEDS='42 43')
-        self.assertEqual(json.loads(sweep.stdout), legacy_sweep)
-        relocated = self.invoke('plan', 'no_partner_baseline', '--data', str(self.corpus), '--json')
-        self.assertEqual(relocated.returncode, 0, relocated.stderr)
-        self.assertEqual(json.loads(relocated.stdout), legacy)
+        named = self.plan('no_partner_baseline', '--gpus', '2,5')
+        explicit = self.plan('configs/templates/no_partner_baseline.json', '--gpus', '2,5')
+        self.assertEqual(named, explicit)
+        sweep = self.plan('sweep:lr', '--config', 'configs/s2s/scratch.json',
+                          '--grid', 'lr=1e-4', '--grid', 'seed=42,43')
+        self.assertEqual(len(sweep['trials']), 2)
+        self.assertEqual(sweep['mode'], 'sweep')
+        relocated = self.plan('no_partner_baseline', '--data', str(self.corpus))
+        self.assertEqual(relocated, explicit)
         self.assertFalse((self.workspace / 'results').exists())
         self.assertFalse(self.records())
         empty = self.invoke()
@@ -245,7 +240,7 @@ os.execv(sys.executable, [sys.executable, *args])
         self.assertEqual(json.loads(status.stdout)['completed'], 2)
         retry_as_new = self.invoke('run', 'no_partner_baseline', '--output', str(output))
         self.assertNotEqual(retry_as_new.returncode, 0)
-        self.assertIn('use run.sh resume', retry_as_new.stderr)
+        self.assertIn('use experiments/run.sh resume', retry_as_new.stderr)
         spec_path = self.workspace / 'configs/templates/no_partner_baseline.json'
         spec = json.loads(spec_path.read_text())
         spec['trials'][0]['overrides']['seed'] = 99
@@ -303,7 +298,7 @@ os.execv(sys.executable, [sys.executable, *args])
         for devices in ('2', '2,5'):
             with self.subTest(devices=devices):
                 before = len(self.records())
-                result = self.invoke(devices, 'compare')
+                result = self.invoke('run', 'compare', '--gpus', devices)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 # Each invocation has its own batch, even when launched within the same second.
                 batches = {}
@@ -331,32 +326,17 @@ os.execv(sys.executable, [sys.executable, *args])
                 self.assertTrue(all(r['status'] == 'completed' and Path(r['log']).is_file() for r in rows))
                 self.assertEqual((self.workspace / 'results/runs/latest').resolve(), batch)
 
-    def test_overlapping_suites_are_deduplicated_and_training_seed_keeps_generation_seed(self):
-        plan = self.plan('2', 'compare', 'ar_heavy', SEED='43')
-        self.assertEqual(len(plan['trials']), 10)
-        self.assertTrue(plan['name'].endswith('_s43'))
-        for trial in plan['trials']:
-            self.assertEqual(trial['config']['seed'], 43)
-            self.assertEqual(trial['config']['data_seed'], 43)
-            self.assertEqual(trial['config'].get('gen_seed', 42), 42)
-
-    def test_sweep_dry_run_produces_identical_plan_and_writes_no_outputs(self):
-        first = self.plan('2,5', 'sweep', 'lr', 'configs/s2s/scratch.json')
-        result = self.invoke('2,5', 'sweep', 'lr', 'configs/s2s/scratch.json', DRY_RUN='1')
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(first, json.loads(result.stdout[result.stdout.index('{'):]))
-        self.assertFalse((self.workspace / 'results').exists())
-        self.assertFalse(self.records())
-
     def test_each_architecture_dimension_can_vary_without_the_other(self):
         for method in ('ar', 's2s'):
             base = f'configs/{method}/scratch.json'
-            plan = self.plan('0', 'sweep', 'lr', base, NUM_LAYERS='2 6', LRS='1e-4', SEEDS='42')
+            plan = self.plan('sweep:lr', '--config', base,
+                             '--grid', 'layers=2,6', '--grid', 'lr=1e-4', '--grid', 'seed=42')
             self.assertEqual([t['config']['num_layers'] for t in plan['trials']], [2, 6])
             self.assertEqual({t['config']['hidden_size'] for t in plan['trials']}, {128})
             if method == 's2s':
                 self.assertEqual([t['config']['num_decoder_layers'] for t in plan['trials']], [2, 6])
-            plan = self.plan('0', 'sweep', 'lr', base, HIDDEN_SIZES='128 192', LRS='1e-4', SEEDS='42')
+            plan = self.plan('sweep:lr', '--config', base,
+                             '--grid', 'hidden=128,192', '--grid', 'lr=1e-4', '--grid', 'seed=42')
             self.assertEqual([t['config']['hidden_size'] for t in plan['trials']], [128, 192])
             self.assertEqual({t['config']['num_layers'] for t in plan['trials']}, {4})
 
@@ -381,11 +361,11 @@ os.execv(sys.executable, [sys.executable, *args])
         self.assertFalse(self.records(), "nothing may train before the gate rejects the plan")
 
         # The same corpus is fine for a run that never asks for the partner chain.
-        plan = self.plan('0', 'sweep', 'lr', 'configs/mlm/scratch.json')
+        plan = self.plan('sweep:lr', '--config', 'configs/mlm/scratch.json')
         self.assertEqual({t['config']['data_path'] for t in plan['trials']}, {str(unpaired)})
 
     def test_both_modes_honor_config_corpus_and_reject_missing_antigen_before_training(self):
-        for args in (('0', 'mlm_antigen'), ('0', 'sweep', 'lr', 'configs/mlm/sabdab_antigen.json')):
+        for args in (('plan', 'mlm_antigen'), ('plan', 'sweep:lr', '--config', 'configs/mlm/sabdab_antigen.json')):
             result = self.invoke(*args)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn('antigen', result.stderr)
@@ -399,9 +379,9 @@ os.execv(sys.executable, [sys.executable, *args])
              for s in ('train', 'validation', 'test')]))
         config['data_path'] = str(antigen)
         base.write_text(json.dumps(config))
-        plan = self.plan('0', 'sweep', 'lr', str(base))
+        plan = self.plan('sweep:lr', '--config', str(base))
         self.assertEqual({t['config']['data_path'] for t in plan['trials']}, {str(antigen)})
-        result = self.invoke('0', 'sweep', 'lr', str(base), DATA_PATH=str(self.corpus))
+        result = self.invoke('plan', 'sweep:lr', '--config', str(base), '--data', str(self.corpus))
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('antigen', result.stderr)
 
@@ -409,85 +389,65 @@ os.execv(sys.executable, [sys.executable, *args])
         self.corpus.write_text(json.dumps(
             [{'split': s, 'heavy': {'full_aa': 'H'}, 'light': {'full_aa': 'L'}}
              for s in ('train', 'test')]))
-        result = self.invoke('0', 'sweep', 'lr')
+        result = self.invoke('plan', 'sweep:lr')
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('validation', result.stderr)
-        result = self.invoke('0', 'sweep', 'loss', 'configs/ar/scratch.json')
+        result = self.invoke('plan', 'sweep:loss', '--config', 'configs/ar/scratch.json')
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('Loss sweeps require MLM', result.stderr)
         self.assertFalse(self.records())
 
     def test_loss_grid_deduplicates_equivalent_objectives_and_seeds(self):
-        plan = self.plan('0', 'sweep', 'loss', SEEDS='42 42 43 44')
+        plan = self.plan('sweep:loss', '--grid', 'seed=42,42,43,44')
         self.assertEqual(len(plan['trials']), 9)
         self.assertEqual(len({t['setting_id'] for t in plan['trials']}), 3)
         self.assertEqual(plan['rank_metric'], 'judge_ppl')
 
     def test_resume_skips_only_matching_completed_trials_and_retries_missing_artifacts(self):
         output = str(self.workspace / 'resume')
-        args = ('0,1', 'sweep', 'lr', 'configs/s2s/scratch.json')
-        overrides = dict(EXPERIMENT_DIR=output, LRS='1e-4', SEEDS='42 43')
-        first = self.invoke(*args, **overrides)
+        first = self.invoke('run', 'sweep:lr', '--config', 'configs/s2s/scratch.json',
+                            '--grid', 'lr=1e-4', '--grid', 'seed=42,43',
+                            '--gpus', '0,1', '--output', output)
         self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
         self.assertEqual(len(self.records()), 2)
-        second = self.invoke(*args, **overrides)
+        second = self.invoke('resume', output, '--gpus', '0,1')
         self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
         self.assertEqual(second.stdout.count('SKIP completed'), 2)
         self.assertEqual(len(self.records()), 2)
         with (Path(output) / 'runs.tsv').open() as f:
             rows = list(csv.DictReader(f, delimiter='\t'))
         (Path(rows[0]['run_dir']) / 'epoch_metrics.csv').unlink()
-        third = self.invoke(*args, **overrides)
+        third = self.invoke('resume', output, '--gpus', '0,1')
         self.assertEqual(third.returncode, 0, third.stdout + third.stderr)
         self.assertEqual(len(self.records()), 3)
         with (Path(output) / 'runs.tsv').open() as f:
             self.assertEqual(len(list(csv.DictReader(f, delimiter='\t'))), 2)
         self.assertFalse((self.workspace / 'results/runs/latest').exists())
 
-    def test_changed_method_scheduler_protocol_or_dataset_cannot_resume(self):
-        output = str(self.workspace / 'resume')
-        args = ('0', 'sweep', 'lr', 'configs/ar/scratch.json')
-        options = dict(EXPERIMENT_DIR=output, LRS='1e-4', SEEDS='42')
-        result = self.invoke(*args, **options)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        for changed_args, extra in (
-            (('0', 'sweep', 'lr', 'configs/s2s/scratch.json'), {}),
-            (args, {'SCHEDULER': 'cosine'}),
-            (args, {'GEN_EVAL': 'true'}),
-            (args, {'SELECT_METRIC': 'accuracy'}),
-        ):
-            result = self.invoke(*changed_args, **dict(options, **extra))
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn('Experiment differs', result.stderr)
-        self.corpus.write_text(self.corpus.read_text() + '\n')
-        result = self.invoke(*args, **options)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn('Experiment differs', result.stderr)
-        self.assertEqual(len(self.records()), 1)
-
     def test_failure_and_missing_generation_are_nonzero_but_remaining_trials_finish(self):
         for devices in ('0', '0,1'):
-            result = self.invoke(devices, 'compare', CDR_TEST_FAIL_CONFIG='h3_ar_scratch',
+            result = self.invoke('run', 'compare', '--gpus', devices,
+                                 CDR_TEST_FAIL_CONFIG='h3_ar_scratch',
                                  CDR_TEST_INCOMPLETE='h3_s2s_scratch')
             self.assertNotEqual(result.returncode, 0)
             self.assertIn('4/6 completed', result.stdout)
         self.assertEqual(len(self.records()), 12)
 
-    def test_unknown_suites_duplicate_devices_and_legacy_resume_fail_before_training(self):
-        for args in (('0', 'made_up'), ('0,0', 'compare')):
+    def test_unknown_suites_duplicate_devices_and_unplanned_resume_fail_before_training(self):
+        for args in (('plan', 'made_up'), ('plan', 'compare', '--gpus', '0,0')):
             self.assertNotEqual(self.invoke(*args).returncode, 0)
-        output = self.workspace / 'legacy'
+        output = self.workspace / 'unplanned'
         output.mkdir()
         (output / 'runs.tsv').write_text('old data')
-        result = self.invoke('0', 'compare', EXPERIMENT_DIR=str(output))
+        result = self.invoke('resume', str(output))
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn('no matching plan.json', result.stderr)
+        self.assertIn('has no plan.json', result.stderr)
         self.assertFalse(self.records())
 
     def test_interrupt_stops_active_training_and_does_not_launch_remaining_trials(self):
         with tempfile.TemporaryFile(mode='w+') as log:
             process = subprocess.Popen(
-                ['bash', str(self.workspace / 'experiments/run.sh'), '0', 'compare'],
+                ['bash', str(self.workspace / 'experiments/run.sh'), 'run', 'compare', '--gpus', '0'],
                 cwd=self.workspace.parent, env=dict(self.env, CDR_TEST_SLOW='1'),
                 stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
             try:
