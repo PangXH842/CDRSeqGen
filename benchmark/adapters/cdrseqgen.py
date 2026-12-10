@@ -45,6 +45,9 @@ from benchmark.adapters._base import (
 )
 
 
+# --- Step 3: Input Preflight & Local Checkpoint Sampler Setup ------------------------------------
+
+
 def load_run_config(checkpoint: Path) -> tuple[dict[str, Any], Path]:
     """Return (run config, its path), found as the entry points find it; raise when there is none."""
     path = find_run_config(checkpoint)
@@ -318,6 +321,7 @@ class EOSSampler:
 
 
 def build_sampler(checkpoint, run_config, device, track, max_new_tokens=None):
+    """Instantiate the MLM or EOS (AR/S2S) sampler matching the checkpoint's registered method."""
     from cdrseqgen.methods.registry import checkpoint_method
     if checkpoint_method(run_config).name == 'mlm':
         if max_new_tokens is not None:
@@ -326,6 +330,88 @@ def build_sampler(checkpoint, run_config, device, track, max_new_tokens=None):
     if track != 'length_free':
         raise ValueError('EOS methods require the length_free track')
     return EOSSampler(checkpoint, run_config, device, max_new_tokens)
+
+
+# --- Step 4: Payload Provenance ------------------------------------------------------------------
+
+
+def build_payload(
+    args,
+    manifest: dict[str, Any],
+    manifest_hash: str,
+    run_config: dict[str, Any],
+    run_config_path: Path,
+    sampler,
+) -> dict[str, Any]:
+    """Assemble the adapter output envelope with checkpoint/tokenizer/length-head hashes and controls."""
+    import torch
+    import transformers
+
+    weights_path = args.checkpoint / "model.safetensors"
+    config_path = args.checkpoint / "config.json"
+    if not weights_path.exists() or not config_path.exists():
+        raise FileNotFoundError(f"checkpoint lacks model.safetensors/config.json: {args.checkpoint}")
+    track = (manifest.get("task") or {}).get("track", "fixed_native_length")
+    length_artifacts = None
+    from cdrseqgen.methods.registry import checkpoint_method
+    method = checkpoint_method(run_config).name
+    extra_model = {}
+    if run_config.get('model_type') != 'scratch':
+        extra_model['inference_files_sha256'] = {
+            path.name: sha256_file(path) for path in pretrained_input_files(args.checkpoint)}
+    sampling_policy = getattr(getattr(sampler, 'tokenizer', None), 'causal_sampling_metadata', None)
+    if sampling_policy is not None:
+        extra_model['causal_sampling'] = sampling_policy
+    if track == "length_free" and method == 'mlm':
+        length_config_path = args.checkpoint / LENGTH_CONFIG_FILENAME
+        length_weights_path = args.checkpoint / LENGTH_HEAD_FILENAME
+        length_artifacts = {
+            "config_sha256": sha256_file(length_config_path),
+            "weights_sha256": sha256_file(length_weights_path),
+        }
+    repo = Path(__file__).resolve().parents[2]
+    return payload_envelope(
+        "cdrseqgen",
+        manifest,
+        args.manifest,
+        manifest_hash,
+        model={
+            "method": method,
+            "name": run_config["model_type"],
+            "checkpoint": str(args.checkpoint.resolve()),
+            "checkpoint_sha256": sha256_file(weights_path),
+            "config_sha256": sha256_file(config_path),
+            "run_config_sha256": sha256_file(run_config_path),
+            "run_config": run_config,
+            "backbone": sampler.backbone.id,
+            "torch_version": torch.__version__,
+            "transformers_version": transformers.__version__,
+            "device": str(sampler.device),
+            "length_predictor": length_artifacts,
+            **extra_model,
+            "execution_source": execution_source_identity(),
+            **git_state(repo),
+        },
+        sampling={
+            "track": track,
+            "length_policy": ("native_mask_count" if track == "fixed_native_length"
+                              else "learned" if method == 'mlm' else 'eos'),
+            "max_new_tokens": getattr(sampler, 'max_new_tokens', None),
+            "num_samples": args.num_samples,
+            "decoding": args.decoding,
+            "temperature": args.temperature,
+            "length_temperature": args.length_temperature,
+            "top_k": args.top_k,
+            "top_p": args.top_p,
+            "base_seed": args.seed,
+            "record_limit": args.limit,
+            "duplicates_preserved": True,
+            "raw_generations_preserved": True,
+        },
+    )
+
+
+# --- Step 5: Per-Example Generation --------------------------------------------------------------
 
 
 def _classify_draw(attempt: int, draw, record: dict[str, Any], track: str):
@@ -383,6 +469,7 @@ def run_example(
     base_seed: int,
     length_temperature: float = 1.0,
 ) -> dict[str, Any]:
+    """Generate `num_samples` attempts for one framework and record exact validity/length accounting."""
     validate_manifest_record(record)
     seed = stable_example_seed(base_seed, record["example_id"])
     started = time.perf_counter()
@@ -457,79 +544,7 @@ def run_example(
     }
 
 
-def build_payload(
-    args,
-    manifest: dict[str, Any],
-    manifest_hash: str,
-    run_config: dict[str, Any],
-    run_config_path: Path,
-    sampler,
-) -> dict[str, Any]:
-    import torch
-    import transformers
-
-    weights_path = args.checkpoint / "model.safetensors"
-    config_path = args.checkpoint / "config.json"
-    if not weights_path.exists() or not config_path.exists():
-        raise FileNotFoundError(f"checkpoint lacks model.safetensors/config.json: {args.checkpoint}")
-    track = (manifest.get("task") or {}).get("track", "fixed_native_length")
-    length_artifacts = None
-    from cdrseqgen.methods.registry import checkpoint_method
-    method = checkpoint_method(run_config).name
-    extra_model = {}
-    if run_config.get('model_type') != 'scratch':
-        extra_model['inference_files_sha256'] = {
-            path.name: sha256_file(path) for path in pretrained_input_files(args.checkpoint)}
-    sampling_policy = getattr(getattr(sampler, 'tokenizer', None), 'causal_sampling_metadata', None)
-    if sampling_policy is not None:
-        extra_model['causal_sampling'] = sampling_policy
-    if track == "length_free" and method == 'mlm':
-        length_config_path = args.checkpoint / LENGTH_CONFIG_FILENAME
-        length_weights_path = args.checkpoint / LENGTH_HEAD_FILENAME
-        length_artifacts = {
-            "config_sha256": sha256_file(length_config_path),
-            "weights_sha256": sha256_file(length_weights_path),
-        }
-    repo = Path(__file__).resolve().parents[2]
-    return payload_envelope(
-        "cdrseqgen",
-        manifest,
-        args.manifest,
-        manifest_hash,
-        model={
-            "method": method,
-            "name": run_config["model_type"],
-            "checkpoint": str(args.checkpoint.resolve()),
-            "checkpoint_sha256": sha256_file(weights_path),
-            "config_sha256": sha256_file(config_path),
-            "run_config_sha256": sha256_file(run_config_path),
-            "run_config": run_config,
-            "backbone": sampler.backbone.id,
-            "torch_version": torch.__version__,
-            "transformers_version": transformers.__version__,
-            "device": str(sampler.device),
-            "length_predictor": length_artifacts,
-            **extra_model,
-            "execution_source": execution_source_identity(),
-            **git_state(repo),
-        },
-        sampling={
-            "track": track,
-            "length_policy": ("native_mask_count" if track == "fixed_native_length"
-                              else "learned" if method == 'mlm' else 'eos'),
-            "max_new_tokens": getattr(sampler, 'max_new_tokens', None),
-            "num_samples": args.num_samples,
-            "decoding": args.decoding,
-            "temperature": args.temperature,
-            "length_temperature": args.length_temperature,
-            "top_k": args.top_k,
-            "top_p": args.top_p,
-            "base_seed": args.seed,
-            "record_limit": args.limit,
-            "duplicates_preserved": True,
-            "raw_generations_preserved": True,
-        },
-    )
+# --- Steps 1–6: CLI & Adapter Lifecycle ----------------------------------------------------------
 
 
 def parse_args() -> argparse.Namespace:
@@ -555,6 +570,7 @@ def parse_args() -> argparse.Namespace:
 
 
 def main() -> None:
+    # 1. Parse and validate CLI arguments.
     args = parse_args()
     args.checkpoint = args.checkpoint.resolve()
     if args.num_samples <= 0:
@@ -569,22 +585,27 @@ def main() -> None:
         raise ValueError("--top-k must be non-negative")
     if not 0 < args.top_p <= 1:
         raise ValueError("--top-p must be in (0, 1]")
-
     if args.length_temperature < 0:
         raise ValueError("--length-temperature must be non-negative")
+
+    # 2. Load and hash the frozen manifest.
     manifest, manifest_hash, records, track = load_manifest(
         args.manifest, limit=args.limit, default_track="fixed_native_length"
     )
 
+    # 3. Preflight checkpoint contract, resolve decoding, and load the sampler.
     run_config, run_config_path = load_run_config(args.checkpoint)
     validate_checkpoint_contract(run_config, manifest)
     args.decoding = resolve_decoding(run_config, args.decoding)
     sampler = build_sampler(args.checkpoint, run_config, args.device, track, args.max_new_tokens)
+
+    # 4. Build provenance payload and verify resume compatibility.
     expected = build_payload(
         args, manifest, manifest_hash, run_config, run_config_path, sampler
     )
     payload = init_or_resume_payload(args.output, expected, resume=args.resume)
 
+    # 5. Run per-example generation with batched atomic checkpointing.
     run_adapter_loop(
         records,
         payload,
@@ -601,6 +622,7 @@ def main() -> None:
         ),
     )
 
+    # 6. Summarize totals and write the final artifact.
     payload["finished_at"] = datetime.now(timezone.utc).isoformat()
     failed_records = [r for r in payload["records"] if r.get("generation_failed")]
     payload["summary"] = summarize_records(

@@ -18,8 +18,8 @@ and resolved plans and outputs in `results/runs/`.
 
 Benchmark commands follow `experiments/benchmark.sh → python -m benchmark → benchmark/run.py → adapters → scorer → analysis/plot_comparison.py`.
 Their recipes live in `benchmark/recipes/`, frozen inputs in `benchmark/manifests/`, and generated
-candidates, scores and plots in `results/benchmark/`. See the [current recipe](../benchmark/recipes/oas4_h3_length_free.md).
-The [follow-up](../benchmark/recipes/oas4_h3_followup.md) uses `experiments/benchmark.sh followup →
+candidates, scores and plots in `results/benchmark/`. See the [recipe catalog](../benchmark/recipes/README.md).
+The follow-up (`oas4_h3_followup.json`) uses `experiments/benchmark.sh followup →
 benchmark/analysis/followup.py → empirical → scorer → stats` and reuses the completed score rows.
 
 For the methods reclamation review, the [shared workflow map](../cdrseqgen/methods/common/README.md)
@@ -168,6 +168,7 @@ CDRSeqGen/
 │       ├── plot_line.py    # Chart type: lines with optional spread bands (+ CLI)
 │       ├── plot_bar.py     # Chart type: grouped bars with error bars
 │       ├── plot_scatter.py  # Chart type: operating-point scatter
+│       ├── plot_interval.py # Chart type: horizontal interval / forest plots
 │       ├── sweep_figure.py          # Figure: sweep settings x seeds, four panels
 │       ├── batch_figure.py          # Figure: the run matrix, one dashboard per dataset
 │       ├── confidence_figure.py      # Figure: does per-candidate confidence rank by recovery?
@@ -190,9 +191,8 @@ CDRSeqGen/
 │   ├── analysis/               # Post-hoc stats/bootstrap/capacity, empirical/clusters, followup, extend,
 │   │                           #   variability, developability, same-length & gapped leakage audits, plotting
 │   ├── manifests/              # Frozen validation & n=1,000 test manifests + SHA-256 sidecars
-│   ├── recipes/                # Matched protocols and held-out benchmark recipes
-│   ├── notes/                  # External baseline coverage and pretraining-overlap claim boundaries
-│   └── README.md               # Benchmark architecture, commands and protocol summary
+│   ├── recipes/                # Matched protocols, held-out benchmark recipes + README.md
+│   └── README.md               # Benchmark architecture, commands, protocol & claim boundaries
 ├── experiments/                # Experiment launchers (run.sh, benchmark.sh) + training runner: python -m experiments
 │   ├── run.sh                  # Training launcher: activates cdrprj, then python -m experiments
 │   ├── benchmark.sh            # Benchmark launcher: activates cdrprj, then python -m benchmark

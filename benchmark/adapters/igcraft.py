@@ -51,6 +51,8 @@ from benchmark.adapters._base import (
 )
 from benchmark.manifest import FLANK_REGIONS, flank_regions
 
+# --- Step 3: Input Preflight & IgCraft Sampler Setup ---------------------------------------------
+
 REGIONS = ('fwr1', 'cdr1', 'fwr2', 'cdr2', 'fwr3', 'cdr3', 'fwr4')
 # Masked, so the model never reads them. Any residues that fit the slots would do; a fixed kappa-like chain
 # keeps every input well formed and identical across frameworks.
@@ -180,10 +182,51 @@ class IgCraftSampler:
 
 
 def load_flank_table(path: Path) -> dict[str, Any]:
+    """Load and schema-check an IMGT flank-region table emitted by `benchmark/manifest.py regions`."""
     table = json.loads(Path(path).read_text())
     if table.get('schema_version') != 'cdrseqgen.flank_regions.v1':
         raise ValueError(f'unsupported flank-region table schema {table.get("schema_version")!r}')
     return table
+
+
+# --- Step 4: Payload Provenance ------------------------------------------------------------------
+
+
+def build_payload(args, manifest: dict[str, Any], manifest_hash: str, sampler, file_hashes: dict[str, Any]):
+    """Assemble the adapter output envelope with IgCraft checkpoint provenance and BFN controls."""
+    track = (manifest.get('task') or {}).get('track')
+    packages = {name: importlib.metadata.version(name) for name in ('igcraft', 'torch', 'pytorch-lightning', 'numpy', 'anarci')}
+    return payload_envelope(
+        'igcraft',
+        manifest,
+        args.manifest,
+        manifest_hash,
+        model={
+            'name': 'IgCraft', 'repository_commit': repository_commit(args.igcraft_repo),
+            'hf_revision': args.hf_revision, 'packages': packages,
+            'checkpoint_file': str(args.checkpoint.resolve()), 'checkpoint_sha256': file_hashes['checkpoint'],
+            'config_file': str(args.config.resolve()), 'config_sha256': file_hashes['config'],
+            **sampler.provenance(), 'execution_source': execution_source_identity(),
+        },
+        sampling={
+            'track': track, 'num_samples': args.num_samples,
+            # The matched neural budget, recorded for assert_comparable; IgCraft has no such controls.
+            'temperature': args.temperature, 'top_p': args.top_p, 'base_seed': args.seed,
+            'sampling_controls_applied': False,
+            'note': 'Temperature/top-p describe the matched neural budget; IgCraft samples with its own controls below',
+            'model_controls': {'num_steps': args.num_steps, 'num_particles': args.num_particles,
+                               'temperature': args.igcraft_temperature, 'solver': 'DiscreteBFNSDESolver',
+                               'fix_length': False, 'reveal_pads': False, 'batch_size': args.batch_size,
+                               'compiled': not args.no_compile},
+            'conditioning': {'heavy': 'IMGT FWR1, CDR1, FWR2, CDR2, FWR3 and FWR4 from the flank-region table',
+                             'hidden': HIDDEN_REGIONS, 'hidden_content': 'fixed placeholders under a mask'},
+            'flank_regions': {'path': str(args.flank_regions.resolve()), 'sha256': file_hashes['flank_regions']},
+            'record_limit': args.limit, 'duplicates_preserved': True, 'raw_generations_preserved': True,
+        },
+    )
+
+
+# --- Step 5: Per-Example Generation --------------------------------------------------------------
 
 
 def run_example(record: dict[str, Any], regions: dict[str, str], sampler, *, num_samples: int, batch_size: int,
@@ -255,37 +298,7 @@ def run_example(record: dict[str, Any], regions: dict[str, str], sampler, *, num
     }
 
 
-def build_payload(args, manifest: dict[str, Any], manifest_hash: str, sampler, file_hashes: dict[str, Any]):
-    track = (manifest.get('task') or {}).get('track')
-    packages = {name: importlib.metadata.version(name) for name in ('igcraft', 'torch', 'pytorch-lightning', 'numpy', 'anarci')}
-    return payload_envelope(
-        'igcraft',
-        manifest,
-        args.manifest,
-        manifest_hash,
-        model={
-            'name': 'IgCraft', 'repository_commit': repository_commit(args.igcraft_repo),
-            'hf_revision': args.hf_revision, 'packages': packages,
-            'checkpoint_file': str(args.checkpoint.resolve()), 'checkpoint_sha256': file_hashes['checkpoint'],
-            'config_file': str(args.config.resolve()), 'config_sha256': file_hashes['config'],
-            **sampler.provenance(), 'execution_source': execution_source_identity(),
-        },
-        sampling={
-            'track': track, 'num_samples': args.num_samples,
-            # The matched neural budget, recorded for assert_comparable; IgCraft has no such controls.
-            'temperature': args.temperature, 'top_p': args.top_p, 'base_seed': args.seed,
-            'sampling_controls_applied': False,
-            'note': 'Temperature/top-p describe the matched neural budget; IgCraft samples with its own controls below',
-            'model_controls': {'num_steps': args.num_steps, 'num_particles': args.num_particles,
-                               'temperature': args.igcraft_temperature, 'solver': 'DiscreteBFNSDESolver',
-                               'fix_length': False, 'reveal_pads': False, 'batch_size': args.batch_size,
-                               'compiled': not args.no_compile},
-            'conditioning': {'heavy': 'IMGT FWR1, CDR1, FWR2, CDR2, FWR3 and FWR4 from the flank-region table',
-                             'hidden': HIDDEN_REGIONS, 'hidden_content': 'fixed placeholders under a mask'},
-            'flank_regions': {'path': str(args.flank_regions.resolve()), 'sha256': file_hashes['flank_regions']},
-            'record_limit': args.limit, 'duplicates_preserved': True, 'raw_generations_preserved': True,
-        },
-    )
+# --- Steps 1–6: CLI & Adapter Lifecycle ----------------------------------------------------------
 
 
 def parse_args() -> argparse.Namespace:
@@ -325,17 +338,19 @@ def _format_progress(pos, total, record, result, num_samples):
 
 
 def main() -> None:
+    # 1. Parse and validate CLI arguments.
     args = parse_args()
     if min(args.num_samples, args.batch_size, args.max_errors, args.num_steps, args.num_particles) <= 0:
         raise ValueError('sample, batch, error, step and particle counts must be positive')
     if args.igcraft_temperature <= 0:
         raise ValueError('--igcraft-temperature must be positive')
 
+    # 2. Load and hash the frozen manifest.
     manifest, manifest_hash, records, track = load_manifest(args.manifest, limit=args.limit)
     if track != 'length_free':
         raise ValueError('IgCraft runs only on length_free manifests: its fixed-length mode reads the native pads')
 
-    # Everything that can be wrong with the inputs is checked before the model is loaded.
+    # 3. Preflight flank-region capacities, pin input hashes, and initialize IgCraftSampler.
     table = load_flank_table(args.flank_regions)
     capacities = config_capacities(args.config)
     regions_by_id = {}
@@ -352,12 +367,14 @@ def main() -> None:
                    'flank_regions': sha256_file(args.flank_regions)}
     if args.checkpoint_sha256 and file_hashes['checkpoint'] != args.checkpoint_sha256:
         raise ValueError(f"checkpoint digest {file_hashes['checkpoint']} differs from the pinned {args.checkpoint_sha256}")
-
     sampler = IgCraftSampler(args.checkpoint, args.config, args.device, args.num_steps, args.num_particles,
                              args.igcraft_temperature, not args.no_compile)
+
+    # 4. Build provenance payload and verify resume compatibility.
     expected = build_payload(args, manifest, manifest_hash, sampler, file_hashes)
     payload = init_or_resume_payload(args.output, expected, resume=args.resume)
 
+    # 5. Run per-example BFN inpainting with batched atomic checkpointing.
     run_adapter_loop(
         records,
         payload,
@@ -371,6 +388,7 @@ def main() -> None:
         format_progress=lambda pos, total, rec, res: _format_progress(pos, total, rec, res, args.num_samples),
     )
 
+    # 6. Summarize totals and write the final artifact.
     payload['finished_at'] = datetime.now(timezone.utc).isoformat()
     payload['summary'] = summarize_records(len(records), payload['records'])
     atomic_write_json(args.output, payload)

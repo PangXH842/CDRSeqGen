@@ -2,7 +2,7 @@
 
 Architecture:
   * Style layer      -- ``plot_style`` (this module): shared visual defaults; draws no data.
-  * Chart primitives -- ``plot_bar``, ``plot_line``, ``plot_scatter``: composable ``draw_*`` helpers.
+  * Chart primitives -- ``plot_bar``, ``plot_line``, ``plot_scatter``, ``plot_interval``: composable ``draw_*`` helpers.
   * Analysis figures -- ``batch_figure``, ``sweep_figure``, ``confidence_figure``,
                         ``training_figure``, and ``benchmark/analysis/plot_comparison``.
 

@@ -192,23 +192,80 @@ def report(analysis):
                               'Intervals spanning zero do not establish equivalence. Supporting endpoints and paired populations are in analysis.json.', ''])
 
 
-def plot(analysis, path):
-    """Save a primary-difference figure with marginal and family intervals."""
-    import matplotlib
-    matplotlib.use('Agg')
+def _parse_pair_specs(pairs):
+    """Parse ['a:b,c:d'] or [('a', 'b'), ...] into ordered (a, b) tuples."""
+    parsed = []
+    for item in pairs:
+        if isinstance(item, (tuple, list)) and len(item) == 2:
+            parsed.append((str(item[0]), str(item[1])))
+            continue
+        for token in (part.strip() for part in str(item).split(',')):
+            if not token:
+                continue
+            if ':' in token:
+                a, b = token.split(':', 1)
+            elif '−' in token:
+                a, b = token.split('−', 1)
+            else:
+                raise ValueError(f"Use A:B format for --pairs (e.g. mlm_s42:retrieval), got {token!r}")
+            parsed.append((a.strip(), b.strip()))
+    return parsed
+
+
+def plot(
+    analysis,
+    path,
+    *,
+    metric='edit_similarity_mean',
+    pairs=None,
+    title=None,
+    xlabel=None,
+    reference=0.0,
+):
+    """Save a paired-difference interval figure with marginal and family CIs."""
+    from cdrseqgen.visualization import plot_style
+    from cdrseqgen.visualization.plot_interval import IntervalRow, draw_intervals
     import matplotlib.pyplot as plt
-    rows = [r for r in analysis['results'] if r['metric'] == 'edit_similarity_mean' and r.get('ci_low') is not None]
+
+    matching = [
+        r for r in analysis['results']
+        if r['metric'] == metric and r.get('ci_low') is not None
+    ]
+    if pairs:
+        by_pair = {(r['a'], r['b']): r for r in matching}
+        selected = []
+        for pair in _parse_pair_specs(pairs):
+            if pair not in by_pair:
+                available = ', '.join(f'{a}:{b}' for a, b in by_pair)
+                raise ValueError(f"pair {pair[0]}:{pair[1]} not found for metric {metric!r}; available: {available}")
+            selected.append(by_pair[pair])
+        matching = selected
+
+    rows = [
+        IntervalRow(
+            label=f"{r['a']} − {r['b']}",
+            point=r['difference'],
+            ci=(r['ci_low'], r['ci_high']),
+            outer_ci=(r['family_ci_low'], r['family_ci_high']),
+        )
+        for r in matching
+    ]
     fig, axis = plt.subplots(figsize=(9, max(3, len(rows) * .32 + 1)))
-    for i, row in enumerate(rows):
-        axis.plot([row['family_ci_low'], row['family_ci_high']], [i, i], color='#abc1d1', lw=5)
-        axis.plot([row['ci_low'], row['ci_high']], [i, i], color='#276890', lw=2)
-        axis.scatter(row['difference'], i, color='#173e55', s=20, zorder=3)
-    axis.set_yticks(range(len(rows)), [r['a'] + ' − ' + r['b'] for r in rows])
-    axis.invert_yaxis()
-    axis.axvline(0, color='gray', ls='--', lw=1)
-    axis.set_xlabel('Paired native edit-similarity difference; trained models and candidate pools fixed')
-    axis.set_title('Exploratory validation: dark = marginal 95%; pale = Bonferroni family interval', fontsize=10)
+    if not draw_intervals(axis, rows, reference=reference):
+        plot_style.empty_panel(axis, f'No paired intervals for {metric}')
+    else:
+        default_xlabel = (
+            'Paired native edit-similarity difference; trained models and candidate pools fixed'
+            if metric == 'edit_similarity_mean'
+            else f'Paired {metric} difference; trained models and candidate pools fixed'
+        )
+        plot_style.style_axes(axis, xlabel=xlabel or default_xlabel, grid='x')
+        axis.set_title(
+            title or 'Exploratory validation: dark = marginal 95%; pale = Bonferroni family interval',
+            fontsize=10,
+        )
     fig.tight_layout()
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path, bbox_inches='tight')
     plt.close(fig)
 
@@ -432,17 +489,43 @@ def markdown_table(comparison):
     return "\n".join(lines)
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--scores", required=True,
-                        help="A scores JSON written by benchmark/scorer.py (exactly two runs).")
-    parser.add_argument("--iterations", type=int, default=10000, help="Bootstrap resamples.")
-    parser.add_argument("--seed", type=int, default=42, help="Resampling seed.")
-    parser.add_argument("--output", default=None, help="Write the full result as JSON here.")
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--scores",
+                        help="A scores JSON written by benchmark/scorer.py (exactly two runs) for 2-arm bootstrap.")
+    source.add_argument("--analysis",
+                        help="An analysis.json written by followup/extend to render a paired-interval plot.")
+    parser.add_argument("--iterations", type=int, default=10000, help="Bootstrap resamples (--scores mode).")
+    parser.add_argument("--seed", type=int, default=42, help="Resampling seed (--scores mode).")
+    parser.add_argument("--output", default=None, help="Write JSON output (--scores) or figure path (--analysis).")
     parser.add_argument("--markdown", action="store_true",
-                        help="Also print a Markdown table ready for the README.")
-    args = parser.parse_args()
+                        help="Also print a Markdown table ready for the README (--scores mode).")
+    parser.add_argument("--plot", default=None, help="Output figure path (.png or .pdf) for --analysis mode.")
+    parser.add_argument("--metric", default="edit_similarity_mean",
+                        help="Metric to plot in --analysis mode (default: edit_similarity_mean).")
+    parser.add_argument("--pairs", action="append", default=None,
+                        help="Comma-separated or repeatable A:B pairs to include in --analysis mode.")
+    parser.add_argument("--title", default=None, help="Custom plot title (--analysis mode).")
+    parser.add_argument("--xlabel", default=None, help="Custom x-axis label (--analysis mode).")
+    args = parser.parse_args(argv)
+
+    if args.analysis:
+        out_path = args.plot or args.output
+        if not out_path:
+            parser.error("--analysis requires --plot PATH (or --output PATH)")
+        analysis = json.loads(Path(args.analysis).read_text())
+        plot(
+            analysis,
+            out_path,
+            metric=args.metric,
+            pairs=args.pairs,
+            title=args.title,
+            xlabel=args.xlabel,
+        )
+        print(f"Saved paired-interval figure: {out_path}")
+        return 0
 
     comparison = compare(args.scores, iterations=args.iterations, seed=args.seed)
     print(format_report(comparison))
@@ -453,6 +536,7 @@ def main():
         Path(args.output).parent.mkdir(parents=True, exist_ok=True)
         Path(args.output).write_text(json.dumps(comparison, indent=2))
         print(f"\n✅ Saved as: {args.output}")
+    return 0
 
 
 if __name__ == "__main__":

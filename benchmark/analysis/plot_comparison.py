@@ -2,12 +2,15 @@
 """Render a matched 2x2 benchmark comparison dashboard from shared scorer output.
 
 Reads a ``benchmark/scorer.py`` JSON artifact (``cdrseqgen.benchmark_scores.v1``) offline and plots
-a four-panel dashboard matched to the benchmark track. Keeping the score JSON as the plotting
-contract leaves metric definitions and validation in ``benchmark/scorer.py``.
+a four-panel dashboard matched to the benchmark track using the shared chart primitives in
+``cdrseqgen.visualization`` (``plot_style``, ``plot_bar``, ``plot_line``, ``plot_scatter``).
+Keeping the score JSON as the plotting contract leaves metric definitions and validation in
+``benchmark/scorer.py``.
 
 Usage:
     python benchmark/analysis/plot_comparison.py --scores scores.json --output comparison.png
-    python benchmark/analysis/plot_comparison.py --scores scores.json --output fig.pdf --position-bins 9
+    python benchmark/analysis/plot_comparison.py --scores scores.json --output fig.pdf \\
+        --arms mlm_s42,ar_s42,s2s_s42,iglm,igcraft,retrieval --panels quality,tradeoff --title "Held-out H3"
 
 Layouts (selected automatically from the shared benchmark track):
   * Fixed-native-length track (``fixed_native_length``):
@@ -21,20 +24,10 @@ Layouts (selected automatically from the shared benchmark track):
       - Panel C: Conditional Whole / Core / Anchor recovery among exact-length candidates only.
       - Panel D: Diversity–edit-similarity operating point.
 
-Functions:
-  * load_scores               -- read and validate a benchmark score JSON file.
-  * benchmark_track           -- verify every scored run shares one supported track.
-  * validate_scores           -- check schema version, required aggregate metrics, and records.
-  * display_label             -- format a run's legend/annotation label.
-  * normalized_position_curve -- macro-average recovery in normalized-position bins per example.
-  * is_development_artifact   -- detect validation/smoke benchmark IDs for warning banner stamping.
-  * build_figure              -- compose the 2x2 matplotlib figure for either track.
-  * save_comparison_figure    -- build and save the dashboard at 300 DPI.
-  * parse_args / main         -- CLI entry point.
-
 Notes:
-  * Runs headless with matplotlib's ``Agg`` backend; stamps a red banner on validation or smoke
-    artifacts so development runs cannot be mistaken for final benchmark claims.
+  * Inherits matplotlib's ``Agg`` backend, palette, and Type-42 PDF fonts from ``plot_style``;
+    stamps a red banner on validation or smoke artifacts so development runs cannot be mistaken
+    for final benchmark claims.
 """
 
 from __future__ import annotations
@@ -43,14 +36,19 @@ import argparse
 import json
 import math
 import statistics
+import sys
 from pathlib import Path
 from typing import Any
 
-import matplotlib
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
-matplotlib.use("Agg")
+from cdrseqgen.visualization import plot_style
+from cdrseqgen.visualization.plot_bar import BarSeries, draw_grouped_bars
+from cdrseqgen.visualization.plot_line import LineSeries, draw_lines
+from cdrseqgen.visualization.plot_scatter import ScatterSeries, draw_scatter
 import matplotlib.pyplot as plt
-from matplotlib.ticker import PercentFormatter
 
 
 # --- Schema Constants & Visual Defaults ----------------------------------------------------------
@@ -62,8 +60,20 @@ RECOVERY_METRICS = (
     ("anchor_aar_mean", "Anchor"),
 )
 LENGTH_BUCKETS = ("short", "medium", "long")
-COLORS = ("#2878B5", "#E07A24", "#3A923A", "#8A60A8", "#C44E52")
+COLORS = plot_style.PALETTE
 SUPPORTED_TRACKS = {"fixed_native_length", "length_free"}
+LENGTH_FREE_PANEL_ALIASES = {
+    "a": "quality", "quality": "quality",
+    "b": "length_error", "length_error": "length_error",
+    "c": "recovery", "recovery": "recovery",
+    "d": "tradeoff", "tradeoff": "tradeoff",
+}
+FIXED_LENGTH_PANEL_ALIASES = {
+    "a": "recovery", "recovery": "recovery",
+    "b": "length", "length": "length",
+    "c": "position", "position": "position",
+    "d": "tradeoff", "tradeoff": "tradeoff",
+}
 
 
 # --- Score Loading, Validation & Aggregation Helpers ---------------------------------------------
@@ -136,8 +146,20 @@ def validate_scores(payload: dict[str, Any]) -> None:
 
 def display_label(run: dict[str, Any]) -> str:
     raw = str(run.get("label") or run.get("adapter") or "model")
-    known = {"cdrseqgen": "CDRSeqGen", "iglm": "IgLM"}
-    return known.get(raw.lower(), raw.replace("_", " ").title())
+    tokens = {
+        "cdrseqgen": "CDRSeqGen",
+        "mlm": "MLM",
+        "ar": "AR",
+        "s2s": "S2S",
+        "iglm": "IgLM",
+        "igcraft": "IgCraft",
+        "esm2": "ESM-2",
+        "igbert": "IgBert",
+        "protbert": "ProtBert",
+    }
+    if raw.lower() in tokens:
+        return tokens[raw.lower()]
+    return " ".join(tokens.get(part.lower(), part.title()) for part in raw.split("_"))
 
 
 def normalized_position_curve(
@@ -171,52 +193,76 @@ def normalized_position_curve(
     return x_values, y_values, counts
 
 
-# --- Shared Bar Primitive ------------------------------------------------------------------------
+# --- Shared Panel Primitives (delegating to cdrseqgen.visualization) -----------------------------
 
-def _grouped_bars(
+def _draw_bars_panel(
     ax: plt.Axes,
     runs: list[dict[str, Any]],
     categories: list[str],
-    values: list[list[float]],
+    values: list[list[float | None]],
+    *,
+    title: str,
+    ylabel: str,
+    percent: bool = True,
+    empty_message: str = "No values to plot",
 ) -> None:
-    width = 0.8 / len(runs)
-    for run_index, (run, run_values) in enumerate(zip(runs, values)):
-        offset = (run_index - (len(runs) - 1) / 2) * width
-        positions = [index + offset for index in range(len(categories))]
-        bars = ax.bar(
-            positions,
-            run_values,
-            width=width,
-            color=COLORS[run_index % len(COLORS)],
+    series = [BarSeries(display_label(run), row) for run, row in zip(runs, values)]
+    if not draw_grouped_bars(ax, categories, series, value_labels=len(runs) <= 4):
+        plot_style.empty_panel(ax, empty_message)
+        return
+    if percent:
+        ax.set_ylim(0, 1.08)
+    plot_style.style_axes(
+        ax,
+        title=title,
+        ylabel=ylabel,
+        percent_axis="y" if percent else None,
+        grid="y",
+    )
+
+
+def _tradeoff_panel(
+    ax: plt.Axes,
+    runs: list[dict[str, Any]],
+    y_metric: str,
+    *,
+    title: str,
+    xlabel: str,
+    ylabel: str,
+) -> None:
+    series = [
+        ScatterSeries(
             label=display_label(run),
+            x=[_macro_mean(run["aggregate"], "diversity_hamming")],
+            y=[_macro_mean(run["aggregate"], y_metric)],
         )
-        ax.bar_label(
-            bars,
-            labels=[f"{value:.2f}" if math.isfinite(value) else "" for value in run_values],
-            padding=2,
-            fontsize=8,
-        )
-    ax.set_xticks(range(len(categories)), categories)
-    ax.set_ylim(0, 1.08)
-    ax.yaxis.set_major_formatter(PercentFormatter(1.0))
-    ax.grid(axis="y", linestyle="--", alpha=0.35)
+        for run in runs
+    ]
+    draw_scatter(ax, series, size=110, annotate=len(runs) <= 3)
+    ax.set_xlim(0, 1)
+    ax.set_ylim(0, 1)
+    plot_style.style_axes(
+        ax, title=title, xlabel=xlabel, ylabel=ylabel, percent_axis="both"
+    )
 
 
 # --- Fixed-Length Track Panels (Panels A–D) ------------------------------------------------------
 
-# Panel A: Whole / Core / Anchor recovery decomposition
 def _recovery_panel(ax: plt.Axes, runs: list[dict[str, Any]]) -> None:
     values = [
         [_macro_mean(run["aggregate"], metric) for metric, _ in RECOVERY_METRICS]
         for run in runs
     ]
-    _grouped_bars(ax, runs, [label for _, label in RECOVERY_METRICS], values)
-    ax.set_title("A. Recovery decomposition")
-    ax.set_ylabel("Amino-acid recovery")
-    ax.legend(frameon=False, loc="upper center", ncols=len(runs))
+    _draw_bars_panel(
+        ax,
+        runs,
+        [label for _, label in RECOVERY_METRICS],
+        values,
+        title="A. Recovery decomposition",
+        ylabel="Amino-acid recovery",
+    )
 
 
-# Panel B: Core recovery stratified by H3 length bucket
 def _length_panel(ax: plt.Axes, runs: list[dict[str, Any]]) -> None:
     available = [
         bucket
@@ -224,91 +270,49 @@ def _length_panel(ax: plt.Axes, runs: list[dict[str, Any]]) -> None:
         if all(bucket in run.get("by_length_bucket", {}) for run in runs)
     ]
     if not available:
-        ax.text(0.5, 0.5, "No length-bucket metrics", ha="center", va="center")
-        ax.set_axis_off()
+        plot_style.empty_panel(ax, "No length-bucket metrics")
         return
     values = [
-        [
-            _macro_mean(run["by_length_bucket"][bucket], "core_aar_mean")
-            for bucket in available
-        ]
+        [_macro_mean(run["by_length_bucket"][bucket], "core_aar_mean") for bucket in available]
         for run in runs
     ]
-    category_labels = []
-    for bucket in available:
-        examples = runs[0]["by_length_bucket"][bucket]["core_aar_mean"].get("examples", "?")
-        category_labels.append(f"{bucket.title()}\n(n={examples})")
-    _grouped_bars(ax, runs, category_labels, values)
-    ax.set_title("B. Core recovery by H3 length")
-    ax.set_ylabel("Core amino-acid recovery")
+    category_labels = [
+        f"{bucket.title()}\n(n={runs[0]['by_length_bucket'][bucket]['core_aar_mean'].get('examples', '?')})"
+        for bucket in available
+    ]
+    _draw_bars_panel(
+        ax,
+        runs,
+        category_labels,
+        values,
+        title="B. Core recovery by H3 length",
+        ylabel="Core amino-acid recovery",
+    )
 
 
-# Panel C: Macro-averaged recovery across normalized H3 position (N -> C terminus)
 def _position_panel(ax: plt.Axes, runs: list[dict[str, Any]], bins: int) -> None:
-    plotted = False
-    for run_index, run in enumerate(runs):
+    series = []
+    for run in runs:
         x_values, y_values, _ = normalized_position_curve(run, bins=bins)
         points = [(x, y) for x, y in zip(x_values, y_values) if y is not None]
-        if not points:
-            continue
-        x_present, y_present = zip(*points)
-        ax.plot(
-            x_present,
-            y_present,
-            marker="o",
-            linewidth=2,
-            markersize=4,
-            color=COLORS[run_index % len(COLORS)],
-            label=display_label(run),
-        )
-        plotted = True
-    if not plotted:
-        ax.text(0.5, 0.5, "No position-resolved metrics", ha="center", va="center")
-        ax.set_axis_off()
+        xs, ys = zip(*points) if points else ((), ())
+        series.append(LineSeries(list(xs), list(ys), display_label(run)))
+    if not draw_lines(ax, series):
+        plot_style.empty_panel(ax, "No position-resolved metrics")
         return
-    ax.set_title("C. Recovery across normalized H3 position")
-    ax.set_xlabel("Relative position (N-terminus → C-terminus)")
-    ax.set_ylabel("Amino-acid recovery")
     ax.set_xlim(0, 1)
     ax.set_ylim(0, 1.03)
-    ax.yaxis.set_major_formatter(PercentFormatter(1.0))
-    ax.grid(linestyle="--", alpha=0.35)
-
-
-# Panel D: Pairwise Hamming diversity vs. core recovery operating point
-def _tradeoff_panel(ax: plt.Axes, runs: list[dict[str, Any]]) -> None:
-    for run_index, run in enumerate(runs):
-        diversity = _macro_mean(run["aggregate"], "diversity_hamming")
-        recovery = _macro_mean(run["aggregate"], "core_aar_mean")
-        ax.scatter(
-            diversity,
-            recovery,
-            s=110,
-            color=COLORS[run_index % len(COLORS)],
-            edgecolor="white",
-            linewidth=1,
-            zorder=3,
-        )
-        ax.annotate(
-            display_label(run),
-            (diversity, recovery),
-            xytext=(7, 6),
-            textcoords="offset points",
-            fontsize=9,
-        )
-    ax.set_title("D. Recovery–diversity operating point")
-    ax.set_xlabel("Pairwise Hamming diversity (higher →)")
-    ax.set_ylabel("Core recovery (higher →)")
-    ax.set_xlim(0, 1)
-    ax.set_ylim(0, 1)
-    ax.xaxis.set_major_formatter(PercentFormatter(1.0))
-    ax.yaxis.set_major_formatter(PercentFormatter(1.0))
-    ax.grid(linestyle="--", alpha=0.35)
+    plot_style.style_axes(
+        ax,
+        title="C. Recovery across normalized H3 position",
+        xlabel="Relative position (N-terminus → C-terminus)",
+        ylabel="Amino-acid recovery",
+        percent_axis="y",
+    )
 
 
 # --- Length-Free Track Panels (Panels A–D) -------------------------------------------------------
 
-# Panel A: Length-free generation quality (length match, edit similarity, valid rate)
 def _length_free_summary_panel(ax: plt.Axes, runs: list[dict[str, Any]]) -> None:
     metrics = (
         ("length_match_rate", "Length match"),
@@ -316,99 +320,113 @@ def _length_free_summary_panel(ax: plt.Axes, runs: list[dict[str, Any]]) -> None
         ("valid_generation_rate", "Valid"),
     )
     values = [[_macro_mean(run["aggregate"], metric) for metric, _ in metrics] for run in runs]
-    _grouped_bars(ax, runs, [label for _, label in metrics], values)
-    ax.set_title("A. Length-free generation quality")
-    ax.set_ylabel("Rate / similarity")
-    ax.legend(frameon=False, loc="upper center", ncols=len(runs))
+    _draw_bars_panel(
+        ax,
+        runs,
+        [label for _, label in metrics],
+        values,
+        title="A. Length-free generation quality",
+        ylabel="Rate / similarity",
+    )
 
 
-# Panel B: Mean absolute length error (overall and by H3 length bucket)
 def _length_error_panel(ax: plt.Axes, runs: list[dict[str, Any]]) -> None:
-    categories = [("Overall", None)]
+    categories: list[tuple[str, str | None]] = [("Overall", None)]
     for bucket in LENGTH_BUCKETS:
         summaries = [run.get("by_length_bucket", {}).get(bucket, {}) for run in runs]
         if all(_optional_macro_mean(summary, "length_absolute_error_mean") is not None
                for summary in summaries):
             categories.append((bucket.title(), bucket))
 
-    values = []
-    for run in runs:
-        row = []
-        for _label, bucket in categories:
-            summary = run["aggregate"] if bucket is None else run["by_length_bucket"][bucket]
-            row.append(_macro_mean(summary, "length_absolute_error_mean"))
-        values.append(row)
-
-    width = 0.8 / len(runs)
-    for run_index, (run, run_values) in enumerate(zip(runs, values)):
-        offset = (run_index - (len(runs) - 1) / 2) * width
-        positions = [index + offset for index in range(len(categories))]
-        bars = ax.bar(
-            positions,
-            run_values,
-            width=width,
-            color=COLORS[run_index % len(COLORS)],
-            label=display_label(run),
-        )
-        ax.bar_label(bars, labels=[f"{value:.2f}" for value in run_values], padding=2, fontsize=8)
-    ax.set_xticks(range(len(categories)), [label for label, _ in categories])
-    ax.set_title("B. Absolute length error")
-    ax.set_ylabel("Mean error (residues; lower is better)")
-    ax.grid(axis="y", linestyle="--", alpha=0.35)
-
-
-# Panel C: Conditional Whole / Core / Anchor recovery among exact-length candidates
-def _conditional_recovery_panel(ax: plt.Axes, runs: list[dict[str, Any]]) -> None:
     values = [
         [
-            _optional_macro_mean(run["aggregate"], metric)
-            if _optional_macro_mean(run["aggregate"], metric) is not None
-            else float("nan")
-            for metric, _ in RECOVERY_METRICS
+            _macro_mean(
+                run["aggregate"] if bucket is None else run["by_length_bucket"][bucket],
+                "length_absolute_error_mean",
+            )
+            for _label, bucket in categories
         ]
         for run in runs
     ]
-    if not any(math.isfinite(value) for row in values for value in row):
-        ax.text(0.5, 0.5, "No exact-length candidates", ha="center", va="center")
-        ax.set_axis_off()
-        return
-    _grouped_bars(ax, runs, [label for _, label in RECOVERY_METRICS], values)
-    ax.set_title("C. Recovery among exact-length candidates only")
-    ax.set_ylabel("Conditional amino-acid recovery")
+    _draw_bars_panel(
+        ax,
+        runs,
+        [label for label, _ in categories],
+        values,
+        title="B. Absolute length error",
+        ylabel="Mean error (residues; lower is better)",
+        percent=False,
+    )
 
 
-# Panel D: Pairwise sequence diversity vs. edit similarity operating point
-def _length_free_tradeoff_panel(ax: plt.Axes, runs: list[dict[str, Any]]) -> None:
-    for run_index, run in enumerate(runs):
-        diversity = _macro_mean(run["aggregate"], "diversity_hamming")
-        similarity = _macro_mean(run["aggregate"], "edit_similarity_mean")
-        ax.scatter(
-            diversity,
-            similarity,
-            s=110,
-            color=COLORS[run_index % len(COLORS)],
-            edgecolor="white",
-            linewidth=1,
-            zorder=3,
-        )
-        ax.annotate(
-            display_label(run),
-            (diversity, similarity),
-            xytext=(7, 6),
-            textcoords="offset points",
-            fontsize=9,
-        )
-    ax.set_title("D. Diversity–edit-similarity operating point")
-    ax.set_xlabel("Pairwise sequence diversity (higher →)")
-    ax.set_ylabel("Edit similarity to native (higher →)")
-    ax.set_xlim(0, 1)
-    ax.set_ylim(0, 1)
-    ax.xaxis.set_major_formatter(PercentFormatter(1.0))
-    ax.yaxis.set_major_formatter(PercentFormatter(1.0))
-    ax.grid(linestyle="--", alpha=0.35)
+def _conditional_recovery_panel(ax: plt.Axes, runs: list[dict[str, Any]]) -> None:
+    values = [
+        [_optional_macro_mean(run["aggregate"], metric) for metric, _ in RECOVERY_METRICS]
+        for run in runs
+    ]
+    _draw_bars_panel(
+        ax,
+        runs,
+        [label for _, label in RECOVERY_METRICS],
+        values,
+        title="C. Recovery among exact-length candidates only",
+        ylabel="Conditional amino-acid recovery",
+        empty_message="No exact-length candidates",
+    )
 
 
 # --- Dashboard Composer, Saving & CLI ------------------------------------------------------------
+
+def select_runs(payload: dict[str, Any], arms: list[str] | None) -> dict[str, Any]:
+    """Filter and order `payload['runs']` to the requested arm labels (preserving original payload)."""
+    if not arms:
+        return payload
+    by_label = {str(run.get("label")): run for run in payload.get("runs") or []}
+    selected = []
+    seen = set()
+    for raw in arms:
+        for label in (part.strip() for part in str(raw).split(",")):
+            if not label:
+                continue
+            if label not in by_label:
+                available = ", ".join(by_label)
+                raise ValueError(f"unknown arm {label!r}; available: {available}")
+            if label in seen:
+                raise ValueError(f"duplicate arm in --arms: {label!r}")
+            seen.add(label)
+            selected.append(by_label[label])
+    if len(selected) < 2:
+        raise ValueError("comparison plotting requires at least two selected arms")
+    return {**payload, "runs": selected}
+
+
+def resolve_panels(track: str, panels: list[str] | None) -> list[str]:
+    """Resolve panel names or letters (A-D) for `track` into canonical panel keys."""
+    aliases = LENGTH_FREE_PANEL_ALIASES if track == "length_free" else FIXED_LENGTH_PANEL_ALIASES
+    default = (
+        ["quality", "length_error", "recovery", "tradeoff"]
+        if track == "length_free"
+        else ["recovery", "length", "position", "tradeoff"]
+    )
+    if not panels:
+        return default
+    chosen, seen = [], set()
+    for raw in panels:
+        for token in (part.strip().lower() for part in str(raw).split(",")):
+            if not token:
+                continue
+            key = aliases.get(token)
+            if key is None:
+                valid = ", ".join(default)
+                raise ValueError(f"unknown panel {token!r} for track {track!r}; choose A-D or {valid}")
+            if key in seen:
+                raise ValueError(f"duplicate panel selection: {key!r}")
+            seen.add(key)
+            chosen.append(key)
+    if not chosen:
+        raise ValueError("select at least one panel")
+    return chosen
+
 
 def is_development_artifact(payload: dict[str, Any]) -> bool:
     benchmark_id = str(payload.get("manifest", {}).get("benchmark_id", "")).lower()
@@ -416,22 +434,62 @@ def is_development_artifact(payload: dict[str, Any]) -> bool:
 
 
 def build_figure(
-    payload: dict[str, Any], *, title: str | None = None, position_bins: int = 11
+    payload: dict[str, Any],
+    *,
+    title: str | None = None,
+    position_bins: int = 11,
+    arms: list[str] | None = None,
+    panels: list[str] | None = None,
 ) -> plt.Figure:
+    payload = select_runs(payload, arms)
     validate_scores(payload)
     runs = payload["runs"]
     track = benchmark_track(payload)
-    figure, axes = plt.subplots(2, 2, figsize=(13, 9))
+    chosen_panels = resolve_panels(track, panels)
+
     if track == "length_free":
-        _length_free_summary_panel(axes[0][0], runs)
-        _length_error_panel(axes[0][1], runs)
-        _conditional_recovery_panel(axes[1][0], runs)
-        _length_free_tradeoff_panel(axes[1][1], runs)
+        renderers = {
+            "quality": lambda ax: _length_free_summary_panel(ax, runs),
+            "length_error": lambda ax: _length_error_panel(ax, runs),
+            "recovery": lambda ax: _conditional_recovery_panel(ax, runs),
+            "tradeoff": lambda ax: _tradeoff_panel(
+                ax,
+                runs,
+                "edit_similarity_mean",
+                title="D. Diversity–edit-similarity operating point",
+                xlabel="Pairwise sequence diversity (higher →)",
+                ylabel="Edit similarity to native (higher →)",
+            ),
+        }
     else:
-        _recovery_panel(axes[0][0], runs)
-        _length_panel(axes[0][1], runs)
-        _position_panel(axes[1][0], runs, position_bins)
-        _tradeoff_panel(axes[1][1], runs)
+        renderers = {
+            "recovery": lambda ax: _recovery_panel(ax, runs),
+            "length": lambda ax: _length_panel(ax, runs),
+            "position": lambda ax: _position_panel(ax, runs, position_bins),
+            "tradeoff": lambda ax: _tradeoff_panel(
+                ax,
+                runs,
+                "core_aar_mean",
+                title="D. Recovery–diversity operating point",
+                xlabel="Pairwise Hamming diversity (higher →)",
+                ylabel="Core recovery (higher →)",
+            ),
+        }
+
+    n_panels = len(chosen_panels)
+    if n_panels == 1:
+        nrows, ncols, figsize = 1, 1, (7.5, 5.4)
+    elif n_panels == 2:
+        nrows, ncols, figsize = 1, 2, (13.0, 5.4)
+    else:
+        nrows, ncols, figsize = 2, 2, (13.0, 9.0)
+
+    figure, grid = plt.subplots(nrows, ncols, figsize=figsize, squeeze=False)
+    flat_axes = [ax for row in grid for ax in row]
+    for ax, key in zip(flat_axes, chosen_panels):
+        renderers[key](ax)
+    for unused in flat_axes[n_panels:]:
+        unused.set_visible(False)
 
     benchmark_id = payload.get("manifest", {}).get("benchmark_id", "unknown benchmark")
     examples = runs[0]["aggregate"].get("micro_accounting", {}).get("examples")
@@ -439,24 +497,41 @@ def build_figure(
         examples = runs[0]["aggregate"]["whole_span_aar_mean"].get("examples", "?")
     sample_counts = {run.get("sampling", {}).get("num_samples") for run in runs}
     samples = sample_counts.pop() if len(sample_counts) == 1 else "mixed"
+    single_row = nrows == 1
     figure.suptitle(
         title or (
             "CDR-H3 length-free benchmark comparison"
             if track == "length_free"
             else "CDR-H3 fixed-length benchmark comparison"
         ),
-        fontsize=16,
+        fontsize=15 if single_row else 16,
         fontweight="bold",
         y=0.985,
     )
     figure.text(
         0.5,
-        0.945,
+        0.92 if single_row else 0.945,
         f"{benchmark_id} · {examples} frameworks · {samples} samples/framework",
         ha="center",
         fontsize=10,
         color="#444444",
     )
+    handles, labels = [], []
+    for ax in flat_axes[:n_panels]:
+        h, l = ax.get_legend_handles_labels()
+        if h:
+            handles, labels = h, l
+            break
+    if handles:
+        figure.legend(
+            handles,
+            labels,
+            frameon=False,
+            loc="upper center",
+            bbox_to_anchor=(0.5, 0.88 if single_row else 0.922),
+            ncols=min(len(handles), 6),
+            fontsize=9.5,
+        )
     if is_development_artifact(payload):
         figure.text(
             0.5,
@@ -467,7 +542,8 @@ def build_figure(
             fontweight="bold",
             color="#A32121",
         )
-    figure.tight_layout(rect=(0.02, 0.045, 0.98, 0.92))
+    top_rect = 0.82 if single_row else 0.89
+    figure.tight_layout(rect=(0.02, 0.045, 0.98, top_rect))
     return figure
 
 
@@ -477,21 +553,38 @@ def save_comparison_figure(
     *,
     title: str | None = None,
     position_bins: int = 11,
+    arms: list[str] | None = None,
+    panels: list[str] | None = None,
 ) -> Path:
     output_path = Path(output)
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    figure = build_figure(payload, title=title, position_bins=position_bins)
+    figure = build_figure(
+        payload, title=title, position_bins=position_bins, arms=arms, panels=panels
+    )
     figure.savefig(output_path, dpi=300, bbox_inches="tight")
     plt.close(figure)
     return output_path
 
 
-def parse_args() -> argparse.Namespace:
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Plot a matched benchmark dashboard from benchmark/scorer.py output."
     )
     parser.add_argument("--scores", required=True, help="Shared benchmark score JSON")
     parser.add_argument("--output", required=True, help="Output figure path (for example .png or .pdf)")
+    parser.add_argument(
+        "--arms",
+        action="append",
+        default=None,
+        help="Comma-separated or repeatable arm labels to include (in order), e.g. mlm_s42,ar_s42,iglm",
+    )
+    parser.add_argument(
+        "--panels",
+        action="append",
+        default=None,
+        help="Panels to render: A-D or names (length_free: quality,length_error,recovery,tradeoff; "
+             "fixed_native_length: recovery,length,position,tradeoff)",
+    )
     parser.add_argument("--title", default=None, help="Optional figure title")
     parser.add_argument(
         "--position-bins",
@@ -499,17 +592,19 @@ def parse_args() -> argparse.Namespace:
         default=11,
         help="Number of normalized-position bins (default: 11)",
     )
-    return parser.parse_args()
+    return parser.parse_args(argv)
 
 
-def main() -> None:
-    args = parse_args()
+def main(argv: list[str] | None = None) -> None:
+    args = parse_args(argv)
     payload = load_scores(args.scores)
     output = save_comparison_figure(
         payload,
         args.output,
         title=args.title,
         position_bins=args.position_bins,
+        arms=args.arms,
+        panels=args.panels,
     )
     print(f"Saved benchmark comparison figure: {output}")
 

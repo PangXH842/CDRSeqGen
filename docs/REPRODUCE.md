@@ -18,7 +18,7 @@ conda run --no-capture-output -n cdrprj bash unit_tests/run.sh
 conda activate cdrprj
 ```
 
-Optional external **IgCraft** baseline: install upstream IgCraft in a separate conda environment (see [benchmark/recipes/oas4_h3_igcraft.md](../benchmark/recipes/oas4_h3_igcraft.md)) and pass its interpreter via `--external-python igcraft=/path/to/igcraft/bin/python`.
+Optional external **IgCraft** baseline: install upstream IgCraft in a separate conda environment (see [benchmark/recipes/README.md](../benchmark/recipes/README.md#running-external-igcraft)) and pass its interpreter via `--external-python igcraft=/path/to/igcraft/bin/python`.
 
 ---
 

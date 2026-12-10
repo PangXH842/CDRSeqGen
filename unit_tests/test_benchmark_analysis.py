@@ -895,6 +895,78 @@ class BenchmarkPlotterTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "do not share one benchmark track"):
             validate_scores(payload)
 
+    def test_select_arms_and_subset_panels(self):
+        import matplotlib.pyplot as plt
+        from benchmark.analysis.plot_comparison import resolve_panels, select_runs
+
+        payload = length_free_payload()
+        payload["runs"].append(scored_run("extra", recovery=0.3, diversity=0.7))
+        payload["runs"][-1]["sampling"]["track"] = "length_free"
+        payload["runs"][-1]["aggregate"].update({
+            "length_match_rate": metric(0.4),
+            "length_absolute_error_mean": metric(1.2),
+            "edit_similarity_mean": metric(0.75),
+            "valid_generation_rate": metric(1.0),
+            "micro_accounting": {"examples": 2},
+        })
+        filtered = select_runs(payload, ["iglm,cdrseqgen"])
+        self.assertEqual([r["label"] for r in filtered["runs"]], ["iglm", "cdrseqgen"])
+        self.assertEqual(resolve_panels("length_free", ["A,tradeoff"]), ["quality", "tradeoff"])
+
+        figure = build_figure(payload, arms=["iglm", "cdrseqgen"], panels=["quality", "tradeoff"], title="Custom")
+        try:
+            self.assertEqual(len(figure.axes), 2)
+            self.assertEqual(figure._suptitle.get_text(), "Custom")
+            self.assertIn("Length-free", figure.axes[0].get_title())
+            self.assertIn("operating point", figure.axes[1].get_title())
+        finally:
+            plt.close(figure)
+
+        with self.assertRaisesRegex(ValueError, "unknown arm"):
+            select_runs(payload, ["missing,iglm"])
+        with self.assertRaisesRegex(ValueError, "unknown panel"):
+            resolve_panels("length_free", ["bogus"])
+
+    def test_stats_analysis_plot_cli_supports_metric_pairs_and_title(self):
+        from benchmark.analysis import stats as stats_mod
+
+        analysis = {
+            "results": [
+                {
+                    "a": "mlm_s42", "b": "retrieval", "metric": "edit_similarity_mean",
+                    "difference": 0.03, "ci_low": 0.02, "ci_high": 0.04,
+                    "family_ci_low": 0.01, "family_ci_high": 0.05,
+                },
+                {
+                    "a": "ar_s42", "b": "retrieval", "metric": "edit_similarity_mean",
+                    "difference": 0.028, "ci_low": 0.018, "ci_high": 0.038,
+                    "family_ci_low": 0.009, "family_ci_high": 0.047,
+                },
+                {
+                    "a": "mlm_s42", "b": "retrieval", "metric": "judge_perplexity_mean",
+                    "difference": -0.5, "ci_low": -0.7, "ci_high": -0.3,
+                    "family_ci_low": -0.8, "family_ci_high": -0.2,
+                },
+            ]
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            analysis_path = root / "analysis.json"
+            out_path = root / "custom.png"
+            analysis_path.write_text(json.dumps(analysis))
+            rc = stats_mod.main([
+                "--analysis", str(analysis_path),
+                "--plot", str(out_path),
+                "--metric", "judge_perplexity_mean",
+                "--pairs", "mlm_s42:retrieval",
+                "--title", "Judge PPL delta",
+                "--xlabel", "Paired PPL difference",
+            ])
+            self.assertEqual(rc, 0)
+            self.assertGreater(out_path.stat().st_size, 1000)
+            with self.assertRaisesRegex(ValueError, "not found"):
+                stats_mod.plot(analysis, root / "bad.png", pairs=["nope:retrieval"])
+
 
 # ====================================================================================================
 # from test_benchmark_track_contract.py

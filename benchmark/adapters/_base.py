@@ -1,4 +1,12 @@
-"""Shared adapter lifecycle helpers: manifest loading, resume check, checkpointed loop, and summary.
+"""Shared adapter lifecycle helpers implementing the 6-step benchmark adapter workflow.
+
+Every adapter (`cdrseqgen.py`, `iglm.py`, `igcraft.py`, `retrieval.py`) runs the same pipeline:
+  1. Parse & validate CLI arguments
+  2. Load & hash the frozen manifest (`load_manifest`)
+  3. Preflight adapter-specific inputs & build sampler/index
+  4. Build provenance payload & verify resume compatibility (`payload_envelope`, `init_or_resume_payload`)
+  5. Run per-example generation with batched atomic checkpointing (`run_adapter_loop`)
+  6. Summarize totals & write the final artifact (`summarize_records`, `run_cli`)
 
 Uses only stdlib and `benchmark._common` so every adapter can import it regardless of its Conda
 environment (`cdrprj`, `iglm`, `igcraft`).
@@ -19,6 +27,9 @@ from benchmark._common import (
 )
 
 
+# --- Shared Error Type ---------------------------------------------------------------------------
+
+
 class InvalidGeneration(ValueError):
     """A sampled sequence or slot could not be interpreted as a valid infilled loop."""
 
@@ -26,6 +37,9 @@ class InvalidGeneration(ValueError):
         super().__init__(detail)
         self.code = code
         self.detail = detail
+
+
+# --- Step 2: Manifest Loading & Track / Limit Validation -----------------------------------------
 
 
 def load_manifest(
@@ -47,6 +61,9 @@ def load_manifest(
     if not records:
         raise ValueError("manifest contains no selected records")
     return manifest, manifest_hash, records, track
+
+
+# --- Step 4: Payload Envelope & Resume Compatibility ---------------------------------------------
 
 
 def payload_envelope(
@@ -92,25 +109,7 @@ def init_or_resume_payload(
     return payload
 
 
-def summarize_records(
-    records_requested: int,
-    records: list[dict[str, Any]],
-    **extra: Any,
-) -> dict[str, Any]:
-    """Compute standard run-level summary totals across completed adapter records."""
-    summary = {
-        "records_requested": records_requested,
-        "records_completed": len(records),
-        "records_with_full_sample_count": sum(r["complete"] for r in records),
-        "total_attempts": sum(r["attempts"] for r in records),
-        "total_valid_attempts": sum(r["valid_attempts"] for r in records),
-        "total_invalid_attempts": sum(r["invalid_attempts"] for r in records),
-        "total_length_matches": sum(r["length_matches"] for r in records),
-        "total_length_mismatches": sum(r["length_mismatches"] for r in records),
-        "total_runtime_seconds": sum(r["runtime_seconds"] for r in records),
-    }
-    summary.update(extra)
-    return summary
+# --- Step 5: Checkpointed Per-Example Execution Loop ---------------------------------------------
 
 
 def run_adapter_loop(
@@ -148,6 +147,30 @@ def run_adapter_loop(
         if unsaved > 0:
             atomic_write_json(output_path, payload)
         raise
+
+
+# --- Step 6: Run Summary & CLI Entrypoint --------------------------------------------------------
+
+
+def summarize_records(
+    records_requested: int,
+    records: list[dict[str, Any]],
+    **extra: Any,
+) -> dict[str, Any]:
+    """Compute standard run-level summary totals across completed adapter records."""
+    summary = {
+        "records_requested": records_requested,
+        "records_completed": len(records),
+        "records_with_full_sample_count": sum(r["complete"] for r in records),
+        "total_attempts": sum(r["attempts"] for r in records),
+        "total_valid_attempts": sum(r["valid_attempts"] for r in records),
+        "total_invalid_attempts": sum(r["invalid_attempts"] for r in records),
+        "total_length_matches": sum(r["length_matches"] for r in records),
+        "total_length_mismatches": sum(r["length_mismatches"] for r in records),
+        "total_runtime_seconds": sum(r["runtime_seconds"] for r in records),
+    }
+    summary.update(extra)
+    return summary
 
 
 def run_cli(main_fn: Callable[[], None]) -> None:

@@ -177,7 +177,7 @@ On the confirmatory `n = 1,000` held-out test set (560,000 valid draws across 28
   gapped Levenshtein auditing (`benchmark/analysis/gapped_leakage.py`) finds 927/1,000
   gapped-clean frameworks at `≥ 0.85` (rankings and margins are invariant on the clean subset).
   External pretraining exposure of third-party checkpoints (IgLM, IgCraft, ESM-2, IgBert)
-  remains unverified ([`benchmark/notes/pretraining_overlap.md`](benchmark/notes/pretraining_overlap.md)).
+  remains unverified ([`benchmark/README.md`](benchmark/README.md#pretraining-overlap-and-claim-boundaries)).
 - Confidence intervals account for their declared framework/seed populations; repeated
   candidate-generation variability is bounded separately by same-seed repeats.
 - Sequence similarity, developability heuristics, and language-model judge scores do not

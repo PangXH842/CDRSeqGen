@@ -148,6 +148,7 @@ import matplotlib.pyplot as plt
 from matplotlib.container import BarContainer
 from cdrseqgen.visualization import plot_style
 from cdrseqgen.visualization.plot_bar import BarSeries, draw_grouped_bars
+from cdrseqgen.visualization.plot_interval import IntervalRow, draw_intervals, plot_intervals
 from cdrseqgen.visualization.batch_figure import _context_pair
 from cdrseqgen.visualization.plot_line import LineSeries, draw_lines
 from cdrseqgen.visualization.plot_scatter import ScatterSeries, draw_scatter
@@ -272,6 +273,41 @@ class ScatterTests(unittest.TestCase):
         _, ax = plt.subplots()
         self.assertFalse(draw_scatter(ax, [ScatterSeries("empty", [], [])]))
         plt.close("all")
+
+
+class IntervalTests(unittest.TestCase):
+    def test_invalid_bounds_fail_at_construction(self):
+        with self.assertRaises(ValueError):
+            IntervalRow("inverted", 0.0, ci=(0.2, 0.1))
+        with self.assertRaises(ValueError):
+            IntervalRow("bad_shape", 0.0, outer_ci=(0.1,))
+
+    def test_draws_nested_intervals_and_skips_non_finite_points(self):
+        _, ax = plt.subplots()
+        rows = [
+            IntervalRow("MLM − Retrieval", 0.03, ci=(0.02, 0.04), outer_ci=(0.01, 0.05)),
+            IntervalRow("missing", float("nan"), ci=(0.0, 0.1)),
+            IntervalRow("AR − Retrieval", 0.028, ci=(0.018, 0.038)),
+        ]
+        self.assertTrue(draw_intervals(ax, rows, reference=0.0))
+        self.assertEqual([t.get_text() for t in ax.get_yticklabels()], ["MLM − Retrieval", "AR − Retrieval"])
+        self.assertEqual(len(ax.collections), 2)
+        plt.close("all")
+
+    def test_draw_reports_false_and_standalone_writes_png(self):
+        _, ax = plt.subplots()
+        self.assertFalse(draw_intervals(ax, [IntervalRow("nan", float("nan"))]))
+        plt.close("all")
+        with tempfile.TemporaryDirectory() as target:
+            out = plot_intervals(
+                [IntervalRow("A − B", 0.02, ci=(0.01, 0.03), outer_ci=(0.005, 0.035))],
+                title="Paired contrasts",
+                xlabel="Difference",
+                save_dir=target,
+                filename="intervals",
+            )
+            self.assertTrue(Path(out).is_file())
+            self.assertGreater(Path(out).stat().st_size, 1000)
 
 
 class SweepSubdirectoryTests(unittest.TestCase):

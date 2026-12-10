@@ -40,6 +40,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from benchmark._common import AMINO_ACIDS, atomic_write_json, sha256_file
+from cdrseqgen.eval.metrics import edit_similarity
 
 AA_ALPHABET = sorted(AMINO_ACIDS)
 AA_TO_IDX = {aa: idx for idx, aa in enumerate(AA_ALPHABET)}
@@ -71,14 +72,6 @@ def levenshtein_distance(a: str, b: str, max_dist: int | None = None) -> int:
             return max_dist + 1
         prev = curr
     return prev[lb]
-
-
-def edit_similarity(a: str, b: str) -> float:
-    """Normalized Levenshtein similarity: ``1 - dist(a, b) / max(len(a), len(b))``."""
-    denom = max(len(a), len(b))
-    if denom == 0:
-        return 1.0
-    return 1.0 - levenshtein_distance(a, b) / denom
 
 
 def max_allowed_distance(len_a: int, len_b: int, threshold: float) -> int:

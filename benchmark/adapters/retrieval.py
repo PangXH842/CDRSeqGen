@@ -54,6 +54,8 @@ from benchmark.adapters._base import (
     summarize_records,
 )
 
+# --- Step 3: Input Preflight & Flank-Key Index Setup ---------------------------------------------
+
 KEYS = {
     'fr3tail12+fr4head6': ('last 12 residues of FR3 and first 6 of FR4', lambda pt1, pt2: (pt1[-12:], pt2[:6])),
     'fr4': ('the whole of FR4', lambda pt1, pt2: pt2),
@@ -88,6 +90,39 @@ def training_groups(corpus: list[dict[str, Any]], key: str):
     if not pool:
         raise ValueError('no training H3 loops available')
     return groups, pool
+
+
+# --- Step 4: Payload Provenance ------------------------------------------------------------------
+
+
+def build_payload(args, manifest: dict[str, Any], manifest_hash: str, corpus_hash: str, groups, pool) -> dict[str, Any]:
+    """Assemble the adapter output envelope with retrieval index provenance and matched budget metadata."""
+    sizes = sorted(len(group) for group in groups.values())
+    return payload_envelope(
+        'retrieval',
+        manifest,
+        args.manifest,
+        manifest_hash,
+        model={
+            'name': 'Flank-keyed training-H3 retrieval', 'neural': False, 'parameters_network': 0,
+            'key': args.key, 'key_definition': KEYS[args.key][0],
+            'policy': 'uniform draws with replacement from training loops sharing the flank key; unconditional fallback',
+            'conditioning': 'flank strings pt1 and pt2 only', 'corpus': str(args.corpus.resolve()), 'corpus_sha256': corpus_hash,
+            'training_records': len(pool), 'groups': len(groups), 'median_group_size': statistics.median(sizes),
+            'largest_group_size': sizes[-1], 'execution_source': execution_source_identity(),
+        },
+        sampling={
+            'track': (manifest.get('task') or {}).get('track'), 'num_samples': args.num_samples,
+            # The matched neural budget, recorded for assert_comparable; retrieval has no logits.
+            'temperature': args.temperature, 'top_p': args.top_p, 'base_seed': args.seed,
+            'sampling_controls_applied': False,
+            'note': 'Temperature/top-p describe the matched neural budget; retrieval draws uniformly from its group',
+            'record_limit': args.limit, 'duplicates_preserved': True, 'raw_generations_preserved': True,
+        },
+    )
+
+
+# --- Step 5: Per-Example Generation --------------------------------------------------------------
 
 
 def run_example(record: dict[str, Any], groups, pool, *, key: str, num_samples: int, base_seed: int) -> dict[str, Any]:
@@ -125,30 +160,7 @@ def run_example(record: dict[str, Any], groups, pool, *, key: str, num_samples: 
     }
 
 
-def build_payload(args, manifest: dict[str, Any], manifest_hash: str, corpus_hash: str, groups, pool) -> dict[str, Any]:
-    sizes = sorted(len(group) for group in groups.values())
-    return payload_envelope(
-        'retrieval',
-        manifest,
-        args.manifest,
-        manifest_hash,
-        model={
-            'name': 'Flank-keyed training-H3 retrieval', 'neural': False, 'parameters_network': 0,
-            'key': args.key, 'key_definition': KEYS[args.key][0],
-            'policy': 'uniform draws with replacement from training loops sharing the flank key; unconditional fallback',
-            'conditioning': 'flank strings pt1 and pt2 only', 'corpus': str(args.corpus.resolve()), 'corpus_sha256': corpus_hash,
-            'training_records': len(pool), 'groups': len(groups), 'median_group_size': statistics.median(sizes),
-            'largest_group_size': sizes[-1], 'execution_source': execution_source_identity(),
-        },
-        sampling={
-            'track': (manifest.get('task') or {}).get('track'), 'num_samples': args.num_samples,
-            # The matched neural budget, recorded for assert_comparable; retrieval has no logits.
-            'temperature': args.temperature, 'top_p': args.top_p, 'base_seed': args.seed,
-            'sampling_controls_applied': False,
-            'note': 'Temperature/top-p describe the matched neural budget; retrieval draws uniformly from its group',
-            'record_limit': args.limit, 'duplicates_preserved': True, 'raw_generations_preserved': True,
-        },
-    )
+# --- Steps 1–6: CLI & Adapter Lifecycle ----------------------------------------------------------
 
 
 def parse_args() -> argparse.Namespace:
@@ -170,20 +182,27 @@ def parse_args() -> argparse.Namespace:
 
 
 def main() -> None:
+    # 1. Parse and validate CLI arguments.
     args = parse_args()
     if args.num_samples <= 0:
         raise ValueError('--num-samples must be positive')
+
+    # 2. Load and hash the frozen manifest.
     manifest, manifest_hash, records, track = load_manifest(args.manifest, limit=args.limit)
     if track != 'length_free':
         raise ValueError('retrieval runs only on length_free manifests')
+
+    # 3. Preflight corpus provenance and build the training-only flank index.
     corpus_hash = sha256_file(args.corpus)
     if corpus_hash != (manifest.get('source') or {}).get('processed_file_sha256'):
         raise ValueError('corpus differs from the one the manifest was built from; its split would not be the same')
-
     groups, pool = training_groups(json.loads(args.corpus.read_text()), args.key)
+
+    # 4. Build provenance payload and verify resume compatibility.
     expected = build_payload(args, manifest, manifest_hash, corpus_hash, groups, pool)
     payload = init_or_resume_payload(args.output, expected, resume=args.resume)
 
+    # 5. Run per-example retrieval with batched atomic checkpointing.
     run_adapter_loop(
         records,
         payload,
@@ -197,6 +216,7 @@ def main() -> None:
         ),
     )
 
+    # 6. Summarize totals and write the final artifact.
     payload['finished_at'] = datetime.now(timezone.utc).isoformat()
     payload['summary'] = summarize_records(
         len(records),

@@ -41,6 +41,16 @@ from benchmark.adapters._base import (
 )
 
 
+# --- Step 3: Input Preflight & Upstream IgLM Sampler Setup ---------------------------------------
+
+
+def validate_manifest_record(record: dict[str, Any]) -> None:
+    """Shared contract plus the conditioning tokens only IgLM consumes."""
+    validate_shared_manifest_record(
+        record, extra_required=("chain_token", "species_token")
+    )
+
+
 def extract_infilled_loop(generated: str, pt1: str, pt2: str) -> str:
     """Extract the inserted span while proving that IgLM preserved both flanks."""
     generated = generated.upper().strip()
@@ -165,11 +175,66 @@ class IgLMSampler:
         return "".join(decoded).replace(" ", "").upper()
 
 
-def validate_manifest_record(record: dict[str, Any]) -> None:
-    """Shared contract plus the conditioning tokens only IgLM consumes."""
-    validate_shared_manifest_record(
-        record, extra_required=("chain_token", "species_token")
+# --- Step 4: Payload Provenance ------------------------------------------------------------------
+
+
+def build_payload(args, manifest: dict[str, Any], manifest_hash: str, sampler) -> dict[str, Any]:
+    """Assemble the adapter output envelope with upstream IgLM checkpoint provenance and controls."""
+    try:
+        import iglm
+        import torch
+        import transformers
+        from iglm.model.IgLM import CHECKPOINT_DICT, VOCAB_FILE
+
+        package_path = Path(iglm.__file__).resolve().parent
+        checkpoint_dir = Path(CHECKPOINT_DICT[args.model_name])
+        checkpoint = checkpoint_dir / "pytorch_model.bin"
+        config_file = checkpoint_dir / "config.json"
+        vocab_file = Path(VOCAB_FILE)
+        provenance = {
+            "package_version": importlib.metadata.version("iglm"),
+            "package_path": str(package_path),
+            "repository_commit": repository_commit(args.iglm_repo),
+            "torch_version": torch.__version__,
+            "transformers_version": transformers.__version__,
+            "checkpoint_file": str(checkpoint),
+            "checkpoint_sha256": sha256_file(checkpoint),
+            "config_file": str(config_file),
+            "config_sha256": sha256_file(config_file),
+            "vocab_file": str(vocab_file),
+            "vocab_sha256": sha256_file(vocab_file),
+            "device": sampler.device,
+            "execution_source": execution_source_identity(),
+        }
+    except Exception as exc:
+        raise RuntimeError(f"could not collect IgLM provenance: {exc}") from exc
+
+    track = (manifest.get("task") or {}).get("track", "fixed_native_length")
+    return payload_envelope(
+        "iglm",
+        manifest,
+        args.manifest,
+        manifest_hash,
+        model={"name": args.model_name, **provenance},
+        sampling={
+            "track": track,
+            "length_policy": args.length_policy,
+            "num_samples": args.num_samples,
+            "max_attempts": args.max_attempts,
+            "temperature": args.temperature,
+            "top_p": args.top_p,
+            "max_length": args.max_length,
+            "max_new_tokens": args.max_new_tokens,
+            "forced_eos_at_cap": args.length_policy == 'constrain',
+            "base_seed": args.seed,
+            "record_limit": args.limit,
+            "duplicates_preserved": True,
+            "raw_generations_preserved": True,
+        },
     )
+
+
+# --- Step 5: Per-Example Generation --------------------------------------------------------------
 
 
 def run_example(
@@ -270,59 +335,7 @@ def run_example(
     }
 
 
-def build_payload(args, manifest: dict[str, Any], manifest_hash: str, sampler) -> dict[str, Any]:
-    try:
-        import iglm
-        import torch
-        import transformers
-        from iglm.model.IgLM import CHECKPOINT_DICT, VOCAB_FILE
-
-        package_path = Path(iglm.__file__).resolve().parent
-        checkpoint_dir = Path(CHECKPOINT_DICT[args.model_name])
-        checkpoint = checkpoint_dir / "pytorch_model.bin"
-        config_file = checkpoint_dir / "config.json"
-        vocab_file = Path(VOCAB_FILE)
-        provenance = {
-            "package_version": importlib.metadata.version("iglm"),
-            "package_path": str(package_path),
-            "repository_commit": repository_commit(args.iglm_repo),
-            "torch_version": torch.__version__,
-            "transformers_version": transformers.__version__,
-            "checkpoint_file": str(checkpoint),
-            "checkpoint_sha256": sha256_file(checkpoint),
-            "config_file": str(config_file),
-            "config_sha256": sha256_file(config_file),
-            "vocab_file": str(vocab_file),
-            "vocab_sha256": sha256_file(vocab_file),
-            "device": sampler.device,
-            "execution_source": execution_source_identity(),
-        }
-    except Exception as exc:
-        raise RuntimeError(f"could not collect IgLM provenance: {exc}") from exc
-
-    track = (manifest.get("task") or {}).get("track", "fixed_native_length")
-    return payload_envelope(
-        "iglm",
-        manifest,
-        args.manifest,
-        manifest_hash,
-        model={"name": args.model_name, **provenance},
-        sampling={
-            "track": track,
-            "length_policy": args.length_policy,
-            "num_samples": args.num_samples,
-            "max_attempts": args.max_attempts,
-            "temperature": args.temperature,
-            "top_p": args.top_p,
-            "max_length": args.max_length,
-            "max_new_tokens": args.max_new_tokens,
-            "forced_eos_at_cap": args.length_policy == 'constrain',
-            "base_seed": args.seed,
-            "record_limit": args.limit,
-            "duplicates_preserved": True,
-            "raw_generations_preserved": True,
-        },
-    )
+# --- Steps 1–6: CLI & Adapter Lifecycle ----------------------------------------------------------
 
 
 def parse_args() -> argparse.Namespace:
@@ -356,6 +369,7 @@ def parse_args() -> argparse.Namespace:
 
 
 def main() -> None:
+    # 1. Parse and validate CLI arguments.
     args = parse_args()
     if args.num_samples <= 0 or args.max_attempts <= 0 or args.max_errors <= 0:
         raise ValueError("sample, attempt, and error limits must be positive")
@@ -370,6 +384,7 @@ def main() -> None:
     if args.max_new_tokens is not None and args.length_policy == 'constrain':
         raise ValueError('--max-new-tokens is for natural/filter decoding')
 
+    # 2. Load and hash the frozen manifest.
     manifest, manifest_hash, records, track = load_manifest(
         args.manifest, limit=args.limit, default_track="fixed_native_length"
     )
@@ -380,11 +395,15 @@ def main() -> None:
     if track not in {"fixed_native_length", "length_free"}:
         raise ValueError(f"unsupported manifest track {track!r}")
 
+    # 3. Initialize the upstream IgLM sampler.
     sampler = IgLMSampler(args.model_name, args.device, args.max_length, args.length_policy,
                           args.max_new_tokens)
+
+    # 4. Build provenance payload and verify resume compatibility.
     expected = build_payload(args, manifest, manifest_hash, sampler)
     payload = init_or_resume_payload(args.output, expected, resume=args.resume)
 
+    # 5. Run per-example IgLM sampling with batched atomic checkpointing.
     run_adapter_loop(
         records,
         payload,
@@ -401,6 +420,7 @@ def main() -> None:
         ),
     )
 
+    # 6. Summarize totals and write the final artifact.
     payload["finished_at"] = datetime.now(timezone.utc).isoformat()
     payload["summary"] = summarize_records(len(records), payload["records"])
     atomic_write_json(args.output, payload)

@@ -9,6 +9,11 @@ registry runs it in the main environment and the merge treats it as a reference 
 manifest does not carry: it takes IMGT flank regions from a table built once by `../manifest.py regions` (flanks
 only, re-verified against `pt1`/`pt2`), rather than numbering strings or reading the corpus at run time.
 
+All four adapters share their 6-step lifecycle through `_base.py` (stdlib + `_common.py` only, so it imports
+cleanly in `cdrprj`, `iglm`, and `igcraft`): (1) parse/validate CLI flags, (2) `load_manifest`, (3) preflight
+adapter inputs and initialize the sampler/index, (4) `payload_envelope` + `init_or_resume_payload`,
+(5) `run_adapter_loop` with batched atomic checkpointing, and (6) `summarize_records` + final write via `run_cli`.
+
 ## 1. What the runner passes
 
 `run.py` starts `PYTHON ADAPTER.py` with these arguments, then the adapter's own (`output`, model choice, caps):
@@ -96,4 +101,4 @@ To put the new arm beside a finished comparison, run its recipe as a batch of it
 scoring policy match, runs the paired intervals over `planned_pairs(labels, externals=..., references=...)`, and
 extends the capacity table, leaving the base batch untouched. The base may be an earlier extension, so they chain.
 `--reference LABEL` makes an added arm a parameter-free reference pool compared with every system, and `--exclude LABEL`
-merges and scores it but keeps it out of the contrast family (a sensitivity check). A worked protocol is `../recipes/oas4_h3_igcraft.md`.
+merges and scores it but keeps it out of the contrast family (a sensitivity check). See [../recipes/README.md](../recipes/README.md#running-external-igcraft) for the worked IgCraft setup.

@@ -9,7 +9,6 @@ import json
 import statistics
 import sys
 from datetime import datetime, timezone
-from itertools import combinations
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -30,8 +29,11 @@ from cdrseqgen.eval.metrics import (
     core_anchor_indices,
     edit_similarity,
     hamming_fraction,
+    mean_pairwise_diversity,
     per_position_entropy as position_entropy,
+    position_recovery as compute_position_recovery,
     recovery_at_indices,
+    unique_fraction,
 )
 from benchmark._common import (
     ADAPTER_SCHEMA_VERSION,
@@ -135,23 +137,11 @@ def score_record(
     whole_values = [recovery_at_indices(sample, native, list(range(length))) for sample in recovery_samples]
     core_values = [recovery_at_indices(sample, native, core_indices) for sample in recovery_samples]
     anchor_values = [recovery_at_indices(sample, native, anchor_indices) for sample in recovery_samples]
-    pairwise = [hamming_fraction(first, second) for first, second in combinations(samples, 2)]
 
     attempts = record["attempts"]
     valid_attempts = record["valid_attempts"]
     retained = len(samples)
     runtime = float(record["runtime_seconds"])
-    position_recovery = [
-        {
-            "position": position,
-            "relative_position": (position / (length - 1)) if length > 1 else 0.5,
-            "recovery": mean_or_none(
-                float(sample[position] == native[position]) for sample in recovery_samples
-            ),
-        }
-        for position in range(length)
-    ]
-
     whole_mean = mean_or_none(whole_values)
     return {
         "n_samples": retained,
@@ -162,9 +152,9 @@ def score_record(
         "core_available": bool(core_indices),
         "core_length": len(core_indices),
         "anchor_length": len(anchor_indices),
-        "diversity_hamming": (mean_or_none(pairwise) if pairwise else 0.0) if retained else None,
+        "diversity_hamming": mean_pairwise_diversity(samples) if retained else None,
         "novelty_to_native_mean": (1.0 - whole_mean) if whole_mean is not None else None,
-        "unique_fraction": (len(set(samples)) / retained) if retained else None,
+        "unique_fraction": unique_fraction(samples) if retained else None,
         "per_position_entropy_bits": position_entropy(samples),
         "judge_perplexity_mean": mean_or_none(judge_perplexities or []),
         "judge_candidates_scored": len(judge_perplexities or []),
@@ -176,7 +166,7 @@ def score_record(
         "runtime_seconds": runtime,
         "runtime_seconds_per_attempt": (runtime / attempts) if attempts else None,
         "runtime_seconds_per_retained_sample": (runtime / retained) if retained else None,
-        "position_recovery": position_recovery,
+        "position_recovery": compute_position_recovery(samples, native),
     }
 
 
