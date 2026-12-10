@@ -7,6 +7,16 @@ owning its own tokenization and sampling. Generators that consume IMGT regions d
 IgCraft) also read a flank-only region sidecar built from the same processed corpus and verified
 to reconstruct `pt1` and `pt2` without exposing CDR3.
 
+Manifest layout (`cdrseqgen.benchmark_manifest.v1`):
+  * Top level: identity (`schema_version`, `benchmark_id`), `task` contract, `source` corpus
+    provenance, deterministic `selection` provenance, `conditioning` summary, and `records[]`.
+  * Each record splits into three buckets:
+      1. Allowed adapter inputs: `example_id`, `pt1`, `pt2`, `chain`/`species` (+ tokens).
+      2. Hidden answer fields (echoed for `scorer.py`; perturbed by `blind_check.py`):
+         `native`, `native_length`, `parent_sequence`, `infill_range`.
+      3. Corpus provenance (offline audits / region sidecars only; swapped by `blind_check.py`):
+         `source_index`, `sequence_id`, `split`.
+
 Examples:
     python benchmark/manifest.py export \\
         --input data/processed/processed_oas_tuning.json \\
@@ -84,20 +94,24 @@ def h3_record(entry: dict, source_index: int) -> dict:
     sequence_id = str(entry["sequence_id"])
     source_run = int(source["run"])
     return {
+        # 1. Allowed adapter inputs (information budget: flanks, declared conditioning, seed key)
         "example_id": f"oas:{source_run}:{sequence_id}",
-        "source_index": source_index,
-        "sequence_id": sequence_id,
-        "split": entry["split"],
+        "pt1": pt1,
+        "pt2": pt2,
         "chain": "heavy",
         "species": species,
         "chain_token": "[HEAVY]",
         "species_token": IGLM_SPECIES_TOKENS[species],
-        "pt1": pt1,
+        # 2. Hidden answer fields (echoed for scorer.py; perturbed by blind_check.py;
+        #    parent_sequence/infill_range are only for IgLM.mask_span before masking)
         "native": native,
-        "pt2": pt2,
         "native_length": len(native),
         "infill_range": [len(pt1), len(pt1) + len(native)],
         "parent_sequence": parent,
+        # 3. Corpus provenance (offline audits / region sidecars only; swapped by blind_check.py)
+        "source_index": source_index,
+        "sequence_id": sequence_id,
+        "split": entry["split"],
     }
 
 
@@ -199,6 +213,7 @@ def build_manifest(
     eligible_indices_path: Path | None = None,
     skip_invalid_records: bool = False,
 ) -> dict:
+    """Select, validate, and assemble a frozen `cdrseqgen.benchmark_manifest.v1` payload."""
     if track not in {"fixed_native_length", "length_free"}:
         raise ValueError(f"unsupported benchmark track {track!r}")
     with input_path.open() as handle:
@@ -279,8 +294,10 @@ def build_manifest(
     }
 
     return {
+        # Identity
         "schema_version": SCHEMA_VERSION,
         "benchmark_id": benchmark_id,
+        # Task contract (track, target region, anchor trim, optional context switches)
         "task": {
             "name": "cdr_h3_infilling",
             "target_region": "h3",
@@ -290,6 +307,7 @@ def build_manifest(
             "partner_chain_context": False,
             "antigen_context": False,
         },
+        # Corpus provenance (pins exact processed JSON + preprocessing metadata sidecar)
         "source": {
             "dataset": processed_metadata["dataset"],
             "processed_file": input_path.name,
@@ -297,13 +315,16 @@ def build_manifest(
             "metadata_file": metadata_path.name,
             "preprocessing_metadata": processed_metadata,
         },
+        # Cohort selection provenance (split, deterministic hash rule, optional leakage filter)
         "selection": selection,
+        # Summary of declared chain/species conditioning tokens present in `records`
         "conditioning": {
             "chain": "heavy",
             "species_values": species_values,
             "iglm_chain_token": "[HEAVY]",
             "iglm_species_tokens": species_tokens,
         },
+        # Per-framework records (see `h3_record` for allowed vs. hidden vs. provenance fields)
         "records": records,
     }
 

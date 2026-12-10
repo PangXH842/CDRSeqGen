@@ -1,5 +1,15 @@
 #!/usr/bin/env python3
-"""Score one or more benchmark adapter outputs through one shared metric implementation."""
+"""Score one or more benchmark adapter outputs through one shared metric implementation.
+
+Pipeline:
+  1. Validate each adapter JSON against the frozen manifest (`validate_payload`) and verify
+     cross-arm sampling comparability (`assert_comparable`).
+  2. For each framework record, enforce attempt/residue invariants (`validate_adapter_record`),
+     compute sequence metrics via `cdrseqgen.eval.metrics` (`score_record`), and optionally score
+     retained candidates with the cached, batched masked-LM `Judge` (e.g., `Exscientia/IgBert`).
+  3. Macro-average per-framework metrics overall and by H3 length bucket (`aggregate_records`).
+  4. Write the shared `cdrseqgen.benchmark_scores.v1` JSON artifact (rejecting bare NaNs).
+"""
 
 from __future__ import annotations
 
@@ -65,6 +75,9 @@ SUMMARY_METRICS = (
 )
 
 
+# --- Output Helpers & Summary Statistics ---------------------------------------------------------
+
+
 def write_scores_json(path: Path, payload: dict[str, Any]) -> None:
     """Scores are the published artifact, so a NaN is a write-time error, not a bare NaN literal."""
     atomic_write_json(path, payload, allow_nan=False)
@@ -82,8 +95,12 @@ def population_sd_or_none(values: Iterable[float | None]) -> float | None:
     return statistics.pstdev(present) if len(present) > 1 else 0.0
 
 
+# --- Per-Record Validation, Scoring & Aggregation ------------------------------------------------
+
+
 def validate_adapter_record(record: dict[str, Any], manifest_record: dict[str, Any],
                             *, track: str = "fixed_native_length") -> None:
+    """Enforce adapter record schema, native echo parity, exact attempt accounting, and 20-AA validity."""
     required = {
         "example_id", "native", "native_length", "samples", "attempts", "valid_attempts",
         "invalid_attempts", "length_matches", "length_mismatches", "runtime_seconds", "complete",
@@ -128,6 +145,7 @@ def score_record(
     anchor_trim: int,
     judge_perplexities: list[float] | None = None,
 ) -> dict[str, Any]:
+    """Compute unconditional and length-matched sequence metrics for one framework record."""
     native = record["native"]
     samples = record["samples"]
     length = len(native)
@@ -175,6 +193,7 @@ def length_bucket(length: int) -> str:
 
 
 def aggregate_records(records: list[dict[str, Any]]) -> dict[str, Any]:
+    """Macro-average per-framework metrics (framework = statistical unit) plus micro attempt totals."""
     summary = {
         metric: {
             "macro_mean": mean_or_none(record["metrics"][metric] for record in records),
@@ -215,6 +234,9 @@ def aggregate_records(records: list[dict[str, Any]]) -> dict[str, Any]:
         "runtime_seconds_per_retained_sample": (runtime / retained) if retained else None,
     }
     return summary
+
+
+# --- Independent Masked-LM Judge (Batched + Cached) ----------------------------------------------
 
 
 class Judge:
@@ -334,6 +356,9 @@ class Judge:
         }
 
 
+# --- Payload-Level Validation & Cross-Arm Comparability ------------------------------------------
+
+
 def parse_input(value: str) -> tuple[str, Path]:
     if "=" not in value:
         raise argparse.ArgumentTypeError("inputs must use LABEL=PATH")
@@ -357,6 +382,7 @@ def validate_payload(
     allow_partial: bool,
     allow_dead_records: bool = False,
 ) -> list[str]:
+    """Verify adapter schema, manifest SHA-256/track match, completeness, and dead-record threshold."""
     if payload.get("schema_version") != ADAPTER_SCHEMA_VERSION:
         raise ValueError(f"{label} has unsupported adapter schema {payload.get('schema_version')!r}")
     if payload.get("benchmark_id") != manifest.get("benchmark_id"):
@@ -406,6 +432,7 @@ def validate_payload(
 
 
 def assert_comparable(payloads: list[tuple[str, dict[str, Any], list[str]]]) -> None:
+    """Refuse multi-arm scoring if framework IDs or matched sampling controls disagree across arms."""
     if len(payloads) < 2:
         return
     first_label, first, first_ids = payloads[0]
@@ -447,6 +474,7 @@ def score_payload(
     anchor_trim: int,
     judge: Judge | None,
 ) -> dict[str, Any]:
+    """Validate, judge, score, and aggregate every framework record for one adapter output."""
     records = []
     track = (payload.get("sampling") or {}).get("track", "fixed_native_length")
     total = len(payload["records"])
@@ -490,6 +518,9 @@ def score_payload(
         },
         "records": records,
     }
+
+
+# --- CLI Entry Point -----------------------------------------------------------------------------
 
 
 def parse_args() -> argparse.Namespace:

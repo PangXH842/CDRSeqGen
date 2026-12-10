@@ -1,8 +1,8 @@
 """Plan/run the inference-only comparison; experiments/benchmark.sh exposes this file.
 
   plan   -- validate inputs and show the budget without model execution
-  smoke  -- five frameworks, five draws, training seed 42 plus every external generator
-  run    -- 150 frameworks, twenty draws, both training seeds plus every external generator
+  smoke  -- smoke manifest, smoke draw budget, seed-42 local arms plus every external generator
+  run    -- full manifest, full draw budget, all recipe arms plus every external generator
   status -- inspect saved outputs
   resume -- reuse a frozen batch plan and compatible adapter outputs
   recipe -- write a benchmark recipe whose arms are checkpoints of finished training batches
@@ -46,6 +46,9 @@ SAVED_VOCAB_FILES = TOKENIZER_ASSETS
 REFERENCE_RECIPE = ROOT / 'benchmark/recipes/oas4_h3_length_free.json'
 RECIPE_KEPT_KEYS = ('manifest', 'smoke_manifest', 'sampling', 'judge', 'endpoint')
 TRIAL_LABEL_STRIP = '_scratch_no_partner'
+
+
+# --- Planning & Environment Fingerprinting -------------------------------------------------------
 
 
 def read(path):
@@ -102,6 +105,7 @@ def arm_paths(arm, config, checkpoint, config_path):
 
 def build_plan(recipe_path, stage, cdr_python, external_pythons=None):
     """Validate a recipe into a frozen plan; `external_pythons` maps an external's label to its interpreter."""
+    # 1. Resolve recipe externals, check label uniqueness, and verify interpreter paths.
     recipe = read(recipe_path)
     external_pythons = external_pythons or {}
     externals = [dict(label=entry['label'], adapter=entry['adapter'], options=entry['options'],
@@ -118,6 +122,8 @@ def build_plan(recipe_path, stage, cdr_python, external_pythons=None):
         if not Path(entry['python']).is_file():
             raise ValueError(f"No interpreter for external {entry['label']!r} at {entry['python']}; "
                              f"create its environment or pass --external-python {entry['label']}=PATH")
+
+    # 2. Verify manifest SHA-256, track/split/count contracts, corpus hash, and per-record adapter limits.
     manifest_path = ROOT / recipe['smoke_manifest' if stage == 'smoke' else 'manifest']
     manifest = read(manifest_path)
     digest = sha256_file(manifest_path)
@@ -154,6 +160,8 @@ def build_plan(recipe_path, stage, cdr_python, external_pythons=None):
         raise ValueError(
             f"Processed corpus hash mismatch for {source}: {source_digest} != {manifest['source']['processed_file_sha256']}"
         )
+
+    # 3. Freeze manifest, recipe, external inputs, and validated local arm checkpoint artifacts.
     frozen_files = {str(manifest_path.relative_to(ROOT)): digest,
                     str(recipe_path.relative_to(ROOT)): sha256_file(recipe_path)}
     for entry in externals:
@@ -174,6 +182,8 @@ def build_plan(recipe_path, stage, cdr_python, external_pythons=None):
         for path in arm_paths(arm, config, checkpoint, config_path):
             frozen_files[str(path.relative_to(ROOT))] = sha256_file(path)
         arms.append({**arm, 'decoding': decoding})
+
+    # 4. Fingerprint Python environments and assemble the frozen plan dict.
     samples = recipe['sampling']['smoke_num_samples' if stage == 'smoke' else 'num_samples']
     # One interpreter may serve several roles, so fingerprint the union of what each role needs.
     packages = {str(cdr_python): list(DEFAULT_PACKAGES)}
@@ -191,6 +201,7 @@ def build_plan(recipe_path, stage, cdr_python, external_pythons=None):
 
 
 def validate_frozen_plan(plan):
+    """Re-verify source hashes, frozen input digests, and environment versions before running/resuming."""
     if plan['execution_source'] != execution_source_identity():
         raise ValueError('Benchmark source changed; preserve this batch and plan a new source-versioned run')
     for path, digest in plan['frozen_files'].items():
@@ -199,6 +210,9 @@ def validate_frozen_plan(plan):
     for python, expected in plan['environments'].items():
         if environment_identity(python, tuple(expected['packages'])) != expected:
             raise ValueError(f'Benchmark environment changed: {python}')
+
+
+# --- Subprocess Dispatch, Status & Execution -----------------------------------------------------
 
 
 def generation_commands(plan, output):
@@ -238,13 +252,17 @@ def status(output):
 
 
 def execute(plan, output, gpu, resume=False):
+    """Run all adapters, score candidates with the shared judge, and render a comparison figure."""
     output.mkdir(parents=True, exist_ok=resume)
+    # 1. Acquire exclusive batch lock and freeze plan.json for new batches.
     with (output / '.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if not resume:
             atomic_write_json(output / 'plan.json', plan)
         env = {**os.environ, 'CUDA_VISIBLE_DEVICES': gpu, 'HF_HUB_OFFLINE': '1',
                'TRANSFORMERS_OFFLINE': '1', 'TOKENIZERS_PARALLELISM': 'false'}
+
+        # 2. Run each adapter in its own environment (re-verifying the frozen plan before every call).
         commands = generation_commands(plan, output)
         for label, path, command in commands:
             validate_frozen_plan(plan)
@@ -252,6 +270,8 @@ def execute(plan, output, gpu, resume=False):
                 command.append('--resume')
             print(f'Generate {label}: {path}', flush=True)
             subprocess.run(command, cwd=ROOT, env=env, check=True)
+
+        # 3. Score all adapter outputs through the shared scorer and IgBert judge.
         validate_frozen_plan(plan)
         score_path = output / 'scores/comparison.json'
         if not score_path.exists():
@@ -262,7 +282,8 @@ def execute(plan, output, gpu, resume=False):
             for label, path, _ in commands:
                 command += ['--input', f'{label}={path}']
             subprocess.run(command, cwd=ROOT, env=env, check=True)
-        # The figure compares runs, so a batch that only adds one generator to a finished comparison has none yet.
+
+        # 4. Plot multi-arm comparison dashboard (single-arm extension batches have nothing to compare yet).
         if len(commands) > 1:
             figure = output / 'comparison.png'
             subprocess.run([plan['cdr_python'], str(ROOT / 'benchmark/analysis/plot_comparison.py'),
@@ -270,9 +291,7 @@ def execute(plan, output, gpu, resume=False):
         status(output)
 
 
-# ---------------------------------------------------------------------------
-# Recipe builder from finished training batches (formerly benchmark/arms_recipe.py)
-# ---------------------------------------------------------------------------
+# --- Recipe Builder (from finished training batches) ---------------------------------------------
 
 def batch_arms(batch, skip_pretrained=False, skip_incomplete=False):
     """One arm per completed eligible trial of a training batch, in plan order.
@@ -344,6 +363,9 @@ def _recipe_main(argv):
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(recipe, indent=2) + '\n')
     print(f"Wrote {len(recipe['arms'])} arms to {args.output}: {', '.join(a['label'] for a in recipe['arms'])}")
+
+
+# --- CLI Entry Point -----------------------------------------------------------------------------
 
 
 def main(argv=None):

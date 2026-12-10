@@ -41,6 +41,9 @@ from benchmark._common import AMINO_ACIDS, atomic_write_json, validate_manifest_
 IDENTIFIERS = ('source_index', 'sequence_id')
 
 
+# --- Manifest Perturbation & Observable Diffing --------------------------------------------------
+
+
 def perturb_manifest(manifest):
     """Copy of the manifest with every hidden field replaced by consistent, different content."""
     records = manifest['records']
@@ -75,6 +78,9 @@ def differing(first, second):
     """Example IDs whose observable output differs, or that only one run produced."""
     a, b = observable(first), observable(second)
     return sorted(i for i in set(a) | set(b) if a.get(i) != b.get(i))
+
+
+# --- Adapter Invocation & Three-Way Check (A, A', B) ---------------------------------------------
 
 
 def run_adapter(command, manifest, output):
@@ -120,6 +126,9 @@ def check(manifest, command, workdir, limit=4, control=True):
                   control_differs=control_differs, hidden_field_differs=blind_differs, command=command)
     atomic_write_json(workdir / 'blind_check.json', report)
     return report
+
+
+# --- CLI Entry Point -----------------------------------------------------------------------------
 
 
 def main():
