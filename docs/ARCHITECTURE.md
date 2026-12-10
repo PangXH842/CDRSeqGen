@@ -46,16 +46,7 @@ Shared standalone loading, compatibility and output handling live in
 
 ```text
 CDRSeqGen/
-├── docs/                       # Project guides, research notes and implementation history
-├── configs/                    # Run configs and experiment recipes; no executable code.
-│                               #   A config's "method" key selects the pipeline (default mlm)
-│   ├── mlm/                    # Masked infilling: heavy/, light/, antigen/
-│   ├── ar/                     # Autoregressive heavy-chain infilling
-│   ├── s2s/                    # Encoder–decoder H3: scratch and pretrained encoders
-│   ├── experiments/            # Named multi-arm specs, protocols and shared bases/
-│   └── README.md               # Config selection and naming guide
 ├── cdrseqgen/                  # Library package — grouped by concern (entrypoints stay at root)
-│   ├── experiments.py          # Suite/sweep/spec planner and executor; called by experiments/run.sh
 │   ├── artifacts.py            # Shared names for persisted run artifacts and legacy aliases
 │   ├── datasets/               # Dataset/preprocessing code; data files live in data/
 │   │   ├── dataset_common.py   # Method-NEUTRAL: tokenizers, framework/target split, context
@@ -173,7 +164,8 @@ CDRSeqGen/
 │       ├── batch_figure.py          # Figure: the run matrix, one dashboard per dataset
 │       ├── confidence_figure.py      # Figure: does per-candidate confidence rank by recovery?
 │       ├── batch_table.py         # Generates validated Markdown comparison tables from a batch
-│       └── sweep_table.py         # Ranks a sweep's settings across seeds -> summary.tsv
+│       ├── sweep_table.py         # Ranks a sweep's settings across seeds -> summary.tsv
+│       └── examples/              # Reference chart PNGs rendered from synthetic/saved inputs
 ├── configs/                    # Canonical per-backbone configs and multi-trial templates (19 JSONs)
 │   ├── mlm/                    # scratch, esm2, igbert, protbert, scratch_weighted, sabdab_antigen
 │   ├── ar/                     # scratch, iglm
@@ -187,9 +179,9 @@ CDRSeqGen/
 │   ├── run.py                  # plan / smoke / run / resume / status / recipe; freezes inputs and source
 │   ├── scorer.py               # Shared validation, metrics, accounting, and judge scoring
 │   ├── blind_check.py          # Information-budget check: hidden native fields must not affect outputs
-│   ├── adapters/               # Model/reference samplers (cdrseqgen, iglm, igcraft, retrieval) + registry.py
+│   ├── adapters/               # Model/reference samplers (_base, cdrseqgen, iglm, igcraft, retrieval) + registry.py
 │   ├── analysis/               # Post-hoc stats/bootstrap/capacity, empirical/clusters, followup, extend,
-│   │                           #   variability, developability, same-length & gapped leakage audits, plotting
+│   │                           #   variability, developability, same-length & gapped leakage audits, plotting + examples/
 │   ├── manifests/              # Frozen validation & n=1,000 test manifests + SHA-256 sidecars
 │   ├── recipes/                # Matched protocols, held-out benchmark recipes + README.md
 │   └── README.md               # Benchmark architecture, commands, protocol & claim boundaries

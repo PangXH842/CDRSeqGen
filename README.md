@@ -6,10 +6,10 @@ CDR generation and benchmarking through a shared framework. It currently impleme
 masked language modeling (MLM), autoregressive generation (AR) and encoder-decoder
 generation (S2S), with method-specific objectives and decoders.
 
-**Updated:** 18 November 2026. **Status:** the iAIM abstract was submitted on 23 October
-and accepted for an in-person poster (submission 9941).
-Current work is manual code review, manuscript integration and poster preparation;
-final held-out evaluation remains pending.
+**Updated:** 10 December 2026. **Status:** the confirmatory `n = 1,000` held-out OAS4 CDR-H3
+benchmark, pretrained/random-init and context-dropout controls, developability audit, and exact
+gapped Levenshtein leakage audit are complete. See [docs/REPRODUCE.md](docs/REPRODUCE.md) for
+end-to-end reproduction steps.
 
 ## Project Overview
 
@@ -24,14 +24,11 @@ and antigen context, and training-time context dropout. Method and backbone regi
 connect these inputs to shared configuration, run artifacts and scoring.
 Benchmark adapters support local methods, external generators and training-only references.
 
-AR now includes a native [IgLM backbone](docs/MODELS.md#pretrained-ar-backbone-iglm).
-Its [full replay, zero-shot evaluations and four IgLM-S fine-tuning trials](results/reviews/20261103-iglm-adaptation.md)
-and its [random-initialization and size-matched controls](results/reviews/20261105-iglm-controls.md)
-are complete and audited, as are both [larger-IgLM fine-tuning trials](results/reviews/20261106-iglm-large.md).
-All adaptation training recipes are complete. The selected-checkpoint benchmark has since run (smoke
-6 November; full stage 17 November, [audited 18 November](results/reviews/20261118-iglm-full-igbert-eval.md)):
-edit similarity 0.3917 for IgLM-S lr 3e-5 and 0.3889 for IgLM lr 1e-5, seed 42 only. These single-seed
-results stay separate from the frozen benchmark rows.
+AR also includes a native [IgLM backbone](docs/MODELS.md#pretrained-ar-backbone-iglm)
+supporting draw-for-draw upstream replay, zero-shot evaluation, fine-tuning, and
+same-architecture random-initialization controls. See
+[docs/REPRODUCE.md](docs/REPRODUCE.md) and [benchmark/README.md](benchmark/README.md)
+for the benchmark protocol, claim boundaries, and held-out audit commands.
 
 ## Documentation
 
@@ -145,7 +142,7 @@ benchmark/                  External/local adapters, frozen manifests/recipes, s
 requirements/               Pinned env profiles (cdrprj.txt, iglm.txt) and verifier (verify_env.sh)
 data/                       Raw inputs and processed corpora (gitignored)
 results/                    Saved plans, checkpoints, candidates, scores, and audits (gitignored)
-unit_tests/                 Offline CPU regression suite (973 tests; ./unit_tests/run.sh)
+unit_tests/                 Offline CPU regression suite (975 tests; ./unit_tests/run.sh)
 ```
 
 The [full architecture reference](docs/ARCHITECTURE.md) describes individual modules,
@@ -207,6 +204,7 @@ The dated development history is retained below.
 <!-- MANUAL PROTECTION ZONE BEGINS -->
 ### Changelog
 <!-- AI ACCESS ZONE BEGINS -->
+- **2026-12-10** -- Completed repository cleanup: dissolved `scripts/` into `experiments/`, `unit_tests/`, and `requirements/`; split `experiments/run.sh` (training) and `experiments/benchmark.sh` (benchmarking); consolidated `benchmark/adapters/_base.py`, shared `cdrseqgen/visualization/plot_interval.py` and `plot_comparison.py` plotting helpers with example PNGs, deduplicated benchmark metrics, merged benchmark docs into three READMEs, and verified 975/975 offline CPU unit tests.
 - **2026-11-27** -- Completed confirmatory `n = 1,000` held-out OAS4 test benchmark (560k valid draws + 4 add-ons), renamed/optimized `cdrseqgen/visualization/` with example PNGs, wired pretrained MLM into `benchmark/`, added batched/cached IgBert judging, KV-cached AR decoding, `--checkpoint-every 25` flushing, `cdrseqgen/eval/developability.py`, `LICENSE`, `pyproject.toml`, and prepared Tier 1 held-out recipes (981/981 tests pass).
 - **2026-11-18** -- Docstring pass across about 35 modules (redundant Notes bullets removed, `Called:` lists for `artifacts.py` and `registry.py`); one run-config loader instead of two (`read_run_config`; the benchmark adapter keeps its own strict `load_run_config`); unit tests merged from 81 files into 23 topic files with all 964 tests preserved (see [unit_tests/README.md](unit_tests/README.md)).
 - **2026-11-18** -- Ran and audited the selected-IgLM full-stage benchmark (6,000 valid, judge-scored candidates; edit similarity 0.3917 IgLM-S, 0.3889 IgLM) and generation from the three saved IgBert diagnostic checkpoints (0.3941 / 0.3910 / 0.3892); refreshed stale status notes.

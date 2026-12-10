@@ -179,10 +179,10 @@ benchmark arms require their saved tokenizer and hash its files and generation c
 **Checked on the released weights** (CPU, 120 test frameworks per release across H3, L3 and H2):
 `perplexities` agrees with `exp(-IgLM.log_likelihood)` of the upstream package to a maximum
 relative difference of 2.6e-6, and greedy decoding with the upstream `generate` arguments gives
-identical token sequences in every case. These are prior implementation checks, not new
-comparative results. They used some test-split records; final held-out comparative evaluation
-remains pending, but the test split has not been wholly unseen during development. Further
-implementation checks should use synthetic or validation examples.
+identical token sequences in every case. These are implementation parity checks, not
+comparative benchmark results (note that they sampled 120 test-split records during development,
+so the test split was not wholly unseen prior to the confirmatory `n = 1,000` held-out evaluation;
+further implementation checks should use synthetic or validation examples).
 
 **For the paper.** IgLM was pretrained on OAS and is the §11 baseline. Scoring its released weights
 on the shared frameworks is a measurement of that model; fine-tuning them on OAS is not a matched

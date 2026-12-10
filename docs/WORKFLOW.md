@@ -7,8 +7,6 @@ named `list`, `plan`, `run`, `status` and `resume` interface.*
 
 **For end-to-end paper reproduction (preprocessing, training, held-out evaluation, developability, and leakage audits), see [REPRODUCE.md](REPRODUCE.md).**
 
-Some sections below preserve older suite/sweep commands alongside the current template interface.
-
 ---
 # 🚀 Workflow & Execution
 
@@ -45,7 +43,7 @@ python -m cdrseqgen.datasets.preprocess.oas_paired \
     --split cluster --test_size 0.1 --validation_size 0.1 --seed 42
 ```
 
-**Several GPUs**: `./experiments/run.sh 2,5,6 mlm_heavy ar_heavy` shards the round's runs across them round-robin,
+**Several GPUs**: `./experiments/run.sh run mlm_heavy --gpus 2,5,6` shards the round's runs across them round-robin,
 one process per device. The runs in a batch are independent, so that is where the parallelism lives
 — there is no DDP inside a single training. They share one batch folder, so the tables and
 dashboards at the end cover the whole round. Each trial writes `<batch>/logs/<config>_<id>.log`;
@@ -53,16 +51,15 @@ multiple GPUs print status lines without interleaving training output. Sweeps us
 scratch runs first and ESM-2 runs after, so striding hands each device a mix rather than giving one
 of them the whole slow tail. A single GPU behaves exactly as before, streaming to the terminal.
 
-**Run a suite against a second corpus** with `DATA_PATH=<processed.json> ./experiments/run.sh <gpu>
-<suite>`, the same override sweep mode takes — no duplicate configs. The run name picks up that
+**Run a suite against a second corpus** with `./experiments/run.sh run <suite> --gpus <gpu> --data <processed.json>` — no duplicate configs. The run name picks up that
 corpus's `dataset_tag`, so `processed_oas_multi.json` produces `h3_OAS4_ar_scratch` and can never be
 confused in a batch table with a single-donor `h3_OAS_ar_scratch`. Add a `DATASET_TAGS` entry
 *before* the general `oas` one for any new corpus; first match wins.
 
-The override applies to **every** config in the round, so it is refused when one of them needs the
-antigen and the override corpus has none — `all` plus an OAS `DATA_PATH` exits rather than running
-the twelve SAbDab2 configs against antibody-only data. Use `oas ar` (or `oas lcdr ar`) for an
-OAS-wide round and run `antigen` separately on its own corpus.
+The `--data` override applies to **every** config in the round, so it is refused when one of them needs the
+antigen and the override corpus has none — `all` plus an OAS `--data` exits rather than running
+the twelve SAbDab2 configs against antibody-only data. Run OAS suites (`mlm_heavy`, `ar_heavy`, etc.)
+and `mlm_antigen` separately on their respective corpora.
 
 `download_oas_paired.sh` downloads **and extracts** — it verifies each archive with `gunzip -t`
 before unpacking (a truncated OAS CSV reads without complaint in pandas), keeps the `.gz` so a bad
@@ -212,8 +209,8 @@ filename identity. The test split remains unused during this screen.
 under `configs/templates/` instead of adding a permanent suite or another shell script:
 
 ```bash
-./experiments/run.sh plan igbert_diagnostic --gpus 0
-./experiments/run.sh run igbert_diagnostic --gpus 0,1,2
+./experiments/run.sh plan dropout_ablation --config configs/mlm/scratch.json --gpus 0
+./experiments/run.sh run  dropout_ablation --config configs/mlm/scratch.json --gpus 0,1
 ```
 
 A spec contains `name`, an optional shared `base_config`, optional shared `overrides`, and a
@@ -223,37 +220,33 @@ Config and data paths are relative to the repository root, as with regular suite
 use letters, digits, underscores, and hyphens; the first character must be a letter or digit.
 Identical resolved trials are rejected; declare distinct settings or seeds explicitly.
 
-Use `--data` with named commands; legacy commands accept `DATA_PATH`. Put
-`seed`/`data_seed`, `encoder_init`, and `freeze_encoder` in the spec. Named commands
-reject legacy experiment environment overrides so settings cannot change invisibly.
-For GPU-first commands, `DRY_RUN`, GPU assignment, `EXPERIMENT_DIR`, resolved `plan.json`,
-completion checks, and batch reporting use the existing suite executor. The dated IgBert recipe
-can be archived after diagnosis without changing the runner; its monitoring and scheduler-preserving
-stop options remain reusable.
+Use `--data` to override the corpus, `--set KEY=VALUE` for shared overrides, `--seeds` for
+template seed expansion, and `--output` to choose a batch directory. Put `seed`/`data_seed`,
+`encoder_init`, and `freeze_encoder` in the spec or `--set` overrides; legacy environment
+overrides (`DRY_RUN`, `EXPERIMENT_DIR`, `DATA_PATH`) are not used by the named CLI.
 
-**Run an Automated Experiment Suite:** [`experiments/run.sh`](../experiments/run.sh) takes a GPU id and one or more suite names, skips to the next config if one fails, and writes the round's tables and dashboards into the batch folder when it finishes (Step 3).
+**Run an Automated Experiment Suite:** [`experiments/run.sh`](../experiments/run.sh) runs a named suite, template, or `sweep:<preset>` via `plan | run | status | resume`, skips to the next config if one fails, and writes the round's tables and dashboards into the batch folder when it finishes (Step 3). Run `./experiments/run.sh list` to see all available targets.
 ```bash
-# One runner, suites chosen (and combined) by arg:  ./experiments/run.sh <gpu> [suite ...]
+# Built-in suites:  ./experiments/run.sh run <suite> --gpus <gpu[,gpu,...]>
 # Every suite names its METHOD first, then what varies within it.
-./experiments/run.sh 4                     # default "all": mlm_heavy + mlm_antigen + mlm_light (36)
-./experiments/run.sh 4 mlm_heavy           # masked OAS heavy, scratch+ESM-2 (h1/h2/h3)         (12)
-./experiments/run.sh 4 mlm_antigen         # masked SAbDab2 antigen matrix (_ag / _ag_lconly)   (12)
-./experiments/run.sh 4 mlm_light           # masked OAS light (l1/l2/l3, heavy-chain context)   (12)
-./experiments/run.sh 4 mlm_heavy mlm_light # combine suites — deduped, run in order             (24)
+./experiments/run.sh run all          --gpus 4  # mlm_heavy + mlm_antigen + mlm_light          (36)
+./experiments/run.sh run mlm_heavy    --gpus 4  # masked OAS heavy, scratch+ESM-2 (h1/h2/h3)   (12)
+./experiments/run.sh run mlm_antigen  --gpus 4  # masked SAbDab2 antigen matrix (_ag/_lconly)  (12)
+./experiments/run.sh run mlm_light    --gpus 4  # masked OAS light (l1/l2/l3, heavy context)   (12)
 
-# Autoregressive, and the paired comparison
-./experiments/run.sh 4 ar_heavy            # causal OAS heavy (h1/h2/h3), base + _lc              (6)
-./experiments/run.sh 4 s2s_heavy           # scratch encoder-decoder H3, base + partner          (2)
-./experiments/run.sh 4 s2s_esm2            # ESM-2 encoder + new decoder, H3 base + partner       (2)
-./experiments/run.sh 4 s2s_igbert          # IgBert encoder + new decoder, same two contexts      (2)
-./experiments/run.sh 4 s2s_protbert        # ProtBert encoder + new decoder, same two contexts    (2)
-./experiments/run.sh 4 s2s_plm             # all three pretrained encoder families               (6)
-./experiments/run.sh 4 compare             # MLM/AR/S2S H3, each base + partner                   (6)
+# Autoregressive, encoder-decoder, and the paired comparison
+./experiments/run.sh run ar_heavy     --gpus 4  # causal OAS heavy (h1/h2/h3), base + _lc       (6)
+./experiments/run.sh run s2s_heavy    --gpus 4  # scratch encoder-decoder H3, base + partner    (2)
+./experiments/run.sh run s2s_esm2     --gpus 4  # ESM-2 encoder + new decoder, H3 base + partner(2)
+./experiments/run.sh run s2s_igbert   --gpus 4  # IgBert encoder + new decoder, same contexts   (2)
+./experiments/run.sh run s2s_protbert --gpus 4  # ProtBert encoder + new decoder, same contexts (2)
+./experiments/run.sh run s2s_plm      --gpus 4  # all three pretrained encoder families         (6)
+./experiments/run.sh run compare      --gpus 4  # MLM/AR/S2S H3, each base + partner            (6)
 
 # Antibody/protein-BERT PLM backbones on OAS heavy (first run downloads a ~1.6GB model each)
-./experiments/run.sh 4 mlm_igbert          # IgBert (antibody-specific)                          (6)
-./experiments/run.sh 4 mlm_protbert        # ProtBert (general-protein baseline)                 (6)
-./experiments/run.sh 4 mlm_plm             # both (mlm_igbert + mlm_protbert)                   (12)
+./experiments/run.sh run mlm_igbert   --gpus 4  # IgBert (antibody-specific)                    (6)
+./experiments/run.sh run mlm_protbert --gpus 4  # ProtBert (general-protein baseline)           (6)
+./experiments/run.sh run mlm_plm      --gpus 4  # both (mlm_igbert + mlm_protbert)             (12)
 ```
 
 **S2S pretrained encoders.** Start with `s2s_esm2`. The configs under
@@ -270,14 +263,14 @@ not fitted hyperparameters. The generation protocol matches the H3 comparison: 1
 20 candidates, top_p 0.9, seed 42, IgBert judge, and EOS-selected length.
 
 ```bash
-DRY_RUN=1 ./experiments/run.sh 0 s2s_esm2       # review two runs without loading weights
-./experiments/run.sh 0 s2s_esm2                # fine-tune ESM-2 + train the decoder
-FREEZE_ENCODER=true ./experiments/run.sh 0 s2s_esm2  # fixed encoder features; train projection/decoder
-ENCODER_INIT=random ./experiments/run.sh 0 s2s_esm2  # same architecture with a random encoder
+./experiments/run.sh plan s2s_esm2 --gpus 0                                         # review two runs without loading weights
+./experiments/run.sh run  s2s_esm2 --gpus 0                                         # fine-tune ESM-2 + train the decoder
+./experiments/run.sh run  multiseed --config configs/s2s/esm2.json --set freeze_encoder=true --gpus 0
+./experiments/run.sh run  multiseed --config configs/s2s/esm2.json --set encoder_init=random --gpus 0
 
-# Both controls work in sweep mode too. Keep each setting in its own experiment directory.
-LRS="1e-5 3e-5 1e-4" EPOCH_LIST="10" ./experiments/run.sh 0 sweep lr configs/s2s/esm2.json
-# The corresponding config/CLI fields are encoder_init and freeze_encoder:
+# Sweep mode with custom grid dimensions:
+./experiments/run.sh run sweep:lr --config configs/s2s/esm2.json --grid lr=1e-5,3e-5,1e-4 --grid epochs=10 --gpus 0
+# The corresponding standalone train.py flags are --encoder_init and --freeze_encoder:
 CUDA_VISIBLE_DEVICES=0 python train.py configs/s2s/esm2.json --freeze_encoder true
 ```
 
@@ -329,7 +322,7 @@ results/runs/
 │   ├── plan.json  runs.tsv  summary.tsv ← the records you read
 │   ├── figures/                        ← objective_comparison.png
 │   └── logs/                           ← one stdout/stderr capture per trial
-├── 20260903_113933_ar/                 ← ./experiments/run.sh 3 ar  (suites join with _: _oas_lcdr)
+├── 20260903_113933_ar/                 ← ./experiments/run.sh run ar_heavy --gpus 3
 └── latest -> 20260720_193002/          ← newest batch; generate.py uses latest/<config>
 ```
 
@@ -411,7 +404,7 @@ reported `core_accuracy`/`anchor_accuracy`, and original loop offsets keep the c
 under mixed masking. Loss settings and any `label_smoothing_factor` are persisted in
 `run_config.json`.
 
-**Tune on validation:** `run.sh <gpus> sweep [preset] [base_config]` (or `run.sh plan sweep:<preset>`) runs a validation-only,
+**Tune on validation:** `./experiments/run.sh run sweep:<preset> --gpus <gpu>` (or `plan sweep:<preset>`) runs a validation-only,
 multi-seed screen:
 
 | preset | grid | trials |
@@ -437,32 +430,30 @@ points collapse to **9** trials.
 > For a deliberate determinism control, use separate experiment folders and label it as such.
 
 ```bash
-./experiments/run.sh 4 sweep h3               # h3 preset
-./experiments/run.sh 4 sweep pilot
-SEEDS="42 43 44" LRS="3e-4 1e-3" ./experiments/run.sh 4 sweep h3
-EXPERIMENT_DIR=results/runs/my_sweep ./experiments/run.sh 4 sweep h3  # exact-plan resume
-./experiments/run.sh 4 sweep loss
-DRY_RUN=1 ./experiments/run.sh 4 sweep loss  # print merged trial configs, train nothing
+./experiments/run.sh run  sweep:h3    --gpus 4
+./experiments/run.sh run  sweep:pilot --gpus 4
+./experiments/run.sh run  sweep:h3    --grid seed=42,43,44 --grid lr=3e-4,1e-3 --gpus 4
+./experiments/run.sh run  sweep:h3    --output results/runs/my_sweep --gpus 4
+./experiments/run.sh resume results/runs/my_sweep --gpus 4               # exact-plan resume
+./experiments/run.sh plan sweep:loss  --gpus 4                           # print merged trial configs, train nothing
+./experiments/run.sh run  sweep:loss  --gpus 4
 ```
 
-Every dimension (`LRS`, `WARMUPS`, `WEIGHT_DECAYS`, `EPOCH_LIST`, `SEEDS`, `HIDDEN_SIZES`,
-`NUM_LAYERS`, `PATIENCE`, `LOSS_TYPES`, `CORE_WEIGHTS`, `ANCHOR_WEIGHTS`) is
-env-overridable, so a preset only supplies defaults. Four knobs control what each trial is scored on:
-`RANK_METRIC` (`core` | `whole` | `judge_ppl` | `diversity` | `gen_core` | `length_mae` |
-`length_match` | `valid_rate`), `SELECT_METRIC`
-(`core_accuracy` | `accuracy`), `GEN_EVAL` (`true`/`false`), and `GEN_EXAMPLES`/`GEN_SAMPLES`, which
-shrink the generative eval — it runs once per trial, so the 150×20 default would dominate a 9-trial
-sweep. The `loss` preset uses 100×10.
+Grid dimensions (`lr`, `warmup`, `weight_decay`, `epochs`, `hidden`, `layers`, `loss`, `core_w`,
+`anchor_w`, `seed`) can be overridden via repeatable `--grid DIM=V1,V2,...` flags, so a preset only
+supplies defaults. Presets also define the ranking and checkpoint-selection policy recorded in
+`plan.json` (`rank_metric`: `core` | `whole` | `judge_ppl` | `diversity` | `gen_core` |
+`length_mae` | `length_match` | `valid_rate`; `select_metric`: `core_accuracy` | `accuracy`;
+`gen_eval`, `gen_examples`, `gen_samples` — the `loss` preset uses 100×10 generative evaluation).
 
-**Sweeping a causal config** needs a free-running `RANK_METRIC`. Sweep mode is already
-method-neutral — it passes the base config to `train.py`, which dispatches on the config's `method`
-key, so `./experiments/run.sh <gpu> sweep <preset> configs/ar/scratch.json` runs unmodified. But the
-defaults (`core`, and `SELECT_METRIC=core_accuracy`) are **teacher-forced**, and for a causal model
-teacher-forcing supplies the true loop prefix: a checkpoint can score 0.400 there while matching the
-native length 8% of the time free-running (2026-09-02). Use `length_match` for exact completed,
-non-empty lengths per **all attempts**, `length_mae` for cutoff-penalized attempt-level error, and
-`valid_rate` to screen EOS/empty failures directly. `gen_core` and `judge_ppl` are the other
-free-running choices; all require `GEN_EVAL=true`.
+**Sweeping a causal config** needs a free-running ranking metric. Sweep mode is already
+method-neutral — pass `--config configs/ar/scratch.json` (`./experiments/run.sh run sweep:lr
+--config configs/ar/scratch.json --gpus 4`) and `train.py` dispatches on the config's `method`
+key. Note that teacher-forced recovery (`core`, `core_accuracy`) supplies the true loop prefix for
+a causal model: a checkpoint can score 0.400 teacher-forced while matching the native length only
+8% of the time free-running (2026-09-02). For causal/S2S sweeps, evaluate with free-running metrics
+(`length_match`, `length_mae`, `valid_rate`, `gen_core`, `judge_ppl`) or run a multi-trial template
+under `configs/templates/`.
 
 **`SELECT_METRIC` picks each trial's best checkpoint**, and it carries the same circularity as
 ranking: `core_accuracy` is what a core-weighted objective optimises, so selecting on it advantages
@@ -810,15 +801,13 @@ retraining.
 
 ## Matched External Benchmark
 
-The frozen-manifest CDRSeqGen–IgLM validation and final-test workflow is documented in
-[`benchmark/README.md`](../benchmark/README.md). Generation remains model-specific in the two adapters;
-[`benchmark/scorer.py`](../benchmark/scorer.py) validates the matched contract and applies one shared
-metric implementation. Validation-smoke results are development checks, not final benchmark claims.
-
-Current length-free status (2026-08-17): the tuned scratch adapter completed all 25 validation
-frameworks × 20 candidates with zero failures and a 6.0% sampled native-length match rate. IgLM's
-matched natural-EOS output, shared scoring, and the comparison plot are still pending; therefore no
-length-free CDRSeqGen-versus-IgLM claim exists yet.
+The frozen-manifest validation and `n = 1,000` held-out test benchmark workflow is documented in
+[`benchmark/README.md`](../benchmark/README.md), with recipes in
+[`benchmark/recipes/README.md`](../benchmark/recipes/README.md) and end-to-end paper reproduction
+commands in [`REPRODUCE.md`](REPRODUCE.md). Generation remains model-specific in the adapters under
+`benchmark/adapters/`; [`benchmark/scorer.py`](../benchmark/scorer.py) validates the matched
+contract and applies one shared metric implementation. Run benchmark commands via
+`./experiments/benchmark.sh` (`python -m benchmark`).
 
 ---
 
