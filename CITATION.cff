@@ -5,6 +5,7 @@ title: "CDRSeqGen: A Unified Framework for Antibody CDR Infilling and Benchmarki
 version: 0.1.0
 date-released: 2026-12-02
 license: MIT
+repository-code: "https://github.com/PangXH842/CDRSeqGen"
 keywords:
   - antibody design
   - CDR-H3 infilling

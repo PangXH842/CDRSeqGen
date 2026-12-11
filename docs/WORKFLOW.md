@@ -148,8 +148,8 @@ CUDA_VISIBLE_DEVICES=0 python train.py configs/ar/scratch.json    # autoregressi
 > masked fixed-native numbers flatters the causal side for a reason unrelated to the objective.
 > Compare length-free on both sides: `evaluate.py --length_mode inferred` is the masked half.
 
-`generate.py` also dispatches through the method registry. AR/S2S use length-free probe cases;
-existing showcase cases that explicitly request `target_length` need a compatible fixture.
+`generate.py` also dispatches through the method registry. All shipped `showcase/*.json`
+fixtures are length-free and work across MLM (via the length head), AR, S2S, and IgLM.
 
 **One experiment interface:** [experiments/run.sh](../experiments/run.sh) selects the project
 environment and starts [python -m experiments](../experiments/__main__.py). The
@@ -612,8 +612,8 @@ which CDR the checkpoint was trained for (read from `run_config.json`). Samples 
 # design coherent loops for a batch of curated frameworks (default: independent sampling)
 # results/runs/latest is the newest batch — name the config under it (here: h3_OAS_scratch)
 # --model_dir is the checkpoint folder in generate.py, evaluate.py and fit_mlm_length.py; the first two also accept --model_path
-# lengths come from each case's target_length, else the checkpoint's length head; showcase cases lack a
-# target_truth to take a length from, so --use_native_length would stop at the first one that has none
+# all showcase/*.json cases are length-free (MLM uses its length head; AR/S2S stop on EOS);
+# design-only entries omit target_truth, so --use_native_length stops at the first entry without one
 python generate.py --model_dir ./results/runs/latest/h3_OAS_scratch --test_file showcase/h3.json
 
 # more candidates + iterative decoding + nucleus sampling

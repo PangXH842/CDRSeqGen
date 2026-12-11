@@ -14,5 +14,9 @@ authors = [
 ]
 keywords = ["antibodies", "CDR-H3", "protein language models", "bioinformatics", "benchmarking"]
 
+[project.urls]
+Homepage = "https://github.com/PangXH842/CDRSeqGen"
+Repository = "https://github.com/PangXH842/CDRSeqGen"
+
 [tool.setuptools.packages.find]
 include = ["cdrseqgen*", "benchmark*", "experiments*"]

@@ -1,18 +1,17 @@
 [
   {
-    "name": "H1 \u2014 known ground truth",
-    "note": "Drawn from the **validation** split, so it is safe to inspect repeatedly \u2014 the test partition stays untouched for the final one-shot evaluation. Expect ~0.99 recovery: H1 is germline-templated. Under the clustered split this is near-lookup rather than generalisation (Findings \u00a76).",
+    "name": "H1 — known ground truth",
+    "note": "Validation-split OAS framework with target_truth included for optional reference scoring. H1 is largely germline-templated.",
     "source_id": "ACGAGCCCATGCTAGT-1_contig_1",
     "pt1": "QVQLVESGGGLVKPGGSLRLSCAAS",
     "pt2": "MSWIRQAPGKGLEWVSYISSSGSTIYYADSVKGRFTISRDNAKNSLYLQMNSLRAEDTAVYYCASRAVTTGIDYWGQGTLVTVSS",
     "target_truth": "GFTFSDYY"
   },
   {
-    "name": "H1 \u2014 design only (no native)",
-    "note": "Drawn from the **validation** split, so it is safe to inspect repeatedly \u2014 the test partition stays untouched for the final one-shot evaluation. target_truth omitted on purpose: the pure design path.",
+    "name": "H1 — de novo design (no native)",
+    "note": "Validation-split OAS framework with target_truth omitted to exercise the pure design path. Length is chosen by the model (MLM length head or AR/S2S EOS; pass --min_length/--max_length for fixed-length MLM).",
     "source_id": "ACCGTAACACCGAATT-1_contig_2",
     "pt1": "EVQLVESGGGLVQPGGSLRLSCAAS",
-    "pt2": "MSWVRQAPGKGLEWVSAISGSGGSTYYADSVKGRFTISRDNSKNTLYLQMNSLRAEDTAVYYCAAAWGSSTSCYDYWGQGTLVTVSS",
-    "target_length": 8
+    "pt2": "MSWVRQAPGKGLEWVSAISGSGGSTYYADSVKGRFTISRDNSKNTLYLQMNSLRAEDTAVYYCAAAWGSSTSCYDYWGQGTLVTVSS"
   }
 ]
